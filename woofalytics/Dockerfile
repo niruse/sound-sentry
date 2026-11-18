@@ -1,0 +1,16 @@
+# Woofalytics as a Home Assistant App. Debian (not Alpine): PyTorch ships manylinux wheels.
+FROM python:3.11-slim-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc libc6-dev portaudio19-dev libasound2-plugins alsa-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+# CPU-only PyTorch (the model is 140 KB; no GPU on the box). numpy<2 for torch 2.2.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+        torch==2.2.2 torchaudio==2.2.2 \
+    && pip install --no-cache-dir "numpy<2" pyaudio==0.2.14 pyargus==1.1.post1 matplotlib "paho-mqtt>=2,<3"
+
+COPY rootfs /
+ENV PYTHONUNBUFFERED=1 MPLBACKEND=Agg
+WORKDIR /opt/woofalytics
+CMD ["python3", "woof.py"]

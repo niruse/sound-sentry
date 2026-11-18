@@ -1,0 +1,390 @@
+"""Woofalytics as a Home Assistant App (add-on).
+
+Dog-bark detection and direction of arrival from a 2-microphone USB array, after
+Mortaza Doulaty's Woofalytics (https://github.com/mdoulaty/woofalytics, MIT, see
+LICENSE). The model, the 80 ms feature window (8 x 10 ms blocks -> 16 kHz ->
+80 log-mel bins x 6 frames = 480 features), the 0.88 threshold, the "3 of the last
+5 windows" confirmation and the rate limit are his. What changed for Home Assistant:
+
+  - any input device (the Andrea array by name when present, else the default
+    input -- Home Assistant's audio service), and no microphone is not a crash:
+    it waits and retries, and says so;
+  - MQTT discovery instead of IFTTT: a "barking" sensor, the bark probability,
+    the direction, the microphone in use, and a "bark" event to automate on;
+  - the web page works behind ingress (relative URLs), clips go to
+    /share/woofalytics;
+  - a self-test at start runs the model on a labelled recording from the
+    original repo, so a working pipeline is proven before any microphone.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import os
+import threading
+import time
+import urllib.request
+import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+import torch
+import torchaudio
+import torchaudio.transforms as T
+
+from event_filter import EventFilter
+
+HERE = Path(__file__).resolve().parent
+LOG = logging.getLogger("woofalytics")
+
+FS = 44_100            # capture rate
+CHUNK = 441            # 10 ms per read
+CHANNELS = 2
+BLOCKS_PER_WINDOW = 8  # 80 ms -> 6 fbank frames x 80 bins = 480 features
+MODEL_FS = 16_000
+
+
+def load_options() -> dict:
+    opts = {"device": "Andrea", "threshold": 0.88, "save_clips": True,
+            "clip_seconds_before": 15, "clip_seconds_after": 15}
+    try:
+        opts.update(json.loads(Path("/data/options.json").read_text()))
+    except (OSError, ValueError):
+        pass
+    return opts
+
+
+# -- the model, exactly as the original feeds it -----------------------------------------
+
+class Detector:
+    def __init__(self) -> None:
+        self.model = torch.jit.load(str(HERE / "models" / "traced_model.pt"))
+        self.model.eval()
+        self.resample = T.Resample(FS, MODEL_FS, dtype=torch.float32)
+        try:
+            from pyargus.directionEstimation import (
+                gen_ula_scanning_vectors, corr_matrix_estimate, DOA_Capon)
+            spacing = np.arange(0, 2, 1) * 0.1      # 2 elements, 0.1 lambda (original)
+            self._scan = gen_ula_scanning_vectors(spacing, np.arange(0, 181, 1))
+            self._corr, self._capon = corr_matrix_estimate, DOA_Capon
+        except Exception:  # noqa: BLE001 - direction is a bonus, never a blocker
+            LOG.warning("pyargus unavailable: no direction of arrival")
+            self._scan = None
+
+    def probability(self, stereo: np.ndarray) -> float | None:
+        """stereo: int16, shape (2, n) for one 80 ms window."""
+        wav = torch.from_numpy(stereo.astype(np.float32) / 32767.0)
+        fb = torchaudio.compliance.kaldi.fbank(
+            waveform=self.resample(wav), num_mel_bins=80,
+            frame_length=25, frame_shift=10).flatten().unsqueeze(0)
+        if fb.size()[1] != 480:
+            return None
+        with torch.no_grad():
+            return float(self.model(fb).item())
+
+    def direction(self, stereo: np.ndarray) -> int | None:
+        if self._scan is None or not np.any(stereo[1]):
+            return None                      # a mono mic gives no direction
+        try:
+            corr = self._corr(stereo.T.astype(np.float64), imp="fast")
+            return int(np.argmax(self._capon(corr, self._scan)))
+        except Exception:  # noqa: BLE001 - e.g. a singular matrix on identical channels
+            return None
+
+
+def self_test(det: Detector, threshold: float) -> dict:
+    """Run the model over the labelled sample from the original repo.
+
+    labels.tsv lists the bark onsets (seconds) in dev.wav. A bark counts as found
+    when a window within 0.3 s of its onset is over the threshold; windows more than
+    1 s from every onset that go over it are false alarms.
+    """
+    try:
+        with wave.open(str(HERE / "selftest" / "dev.wav"), "rb") as wf:
+            ch, rate, n = wf.getnchannels(), wf.getframerate(), wf.getnframes()
+            audio = np.frombuffer(wf.readframes(n), dtype=np.int16)
+        audio = audio.reshape((-1, ch)).T if ch > 1 else np.vstack([audio, audio])
+        if rate != FS:
+            return {"ok": False, "why": f"sample rate {rate}"}
+        onsets = [float(line.split()[1]) for line in
+                  (HERE / "selftest" / "labels.tsv").read_text().splitlines()
+                  if line.startswith("1693562404574310420")]
+        win = CHUNK * BLOCKS_PER_WINDOW
+        hits_at = []
+        for start in range(0, audio.shape[1] - win, win):
+            p = det.probability(audio[:2, start:start + win])
+            if p is not None and p >= threshold:
+                hits_at.append(start / FS)
+        found = sum(1 for o in onsets if any(abs(h - o) <= 0.3 for h in hits_at))
+        false = sum(1 for h in hits_at if all(abs(h - o) > 1.0 for o in onsets))
+        return {"ok": True, "barks": len(onsets), "found": found, "false_alarms": false,
+                "seconds": round(audio.shape[1] / FS, 1)}
+    except Exception as err:  # noqa: BLE001
+        return {"ok": False, "why": str(err)}
+
+
+# -- MQTT (Home Assistant discovery) --------------------------------------------------------
+
+class Mqtt:
+    BASE = "woofalytics"
+
+    def __init__(self) -> None:
+        self.client = None
+        try:
+            import paho.mqtt.client as mqtt
+            info = self._service()
+            if not info:
+                LOG.warning("No MQTT service from the Supervisor: running without Home Assistant entities")
+                return
+            c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="woofalytics")
+            c.username_pw_set(info.get("username"), info.get("password"))
+            c.will_set(f"{self.BASE}/status", "offline", retain=True)
+            c.on_connect = lambda *a, **k: self._announce()
+            c.connect_async(info["host"], int(info.get("port", 1883)))
+            c.loop_start()
+            self.client = c
+        except Exception as err:  # noqa: BLE001
+            LOG.warning("MQTT not started: %s", err)
+
+    @staticmethod
+    def _service() -> dict | None:
+        token = os.environ.get("SUPERVISOR_TOKEN")
+        if not token:
+            return None
+        req = urllib.request.Request("http://supervisor/services/mqtt",
+                                     headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r).get("data")
+
+    def _announce(self) -> None:
+        dev = {"identifiers": ["woofalytics"], "name": "Woofalytics",
+               "manufacturer": "Woofalytics (mdoulaty)", "model": "Bark detector"}
+        avail = {"availability_topic": f"{self.BASE}/status"}
+        entities = {
+            "binary_sensor/woofalytics/barking/config": {
+                "name": "Barking", "unique_id": "woofalytics_barking", "device_class": "sound",
+                "state_topic": f"{self.BASE}/barking", "payload_on": "ON", "payload_off": "OFF"},
+            "sensor/woofalytics/bark_probability/config": {
+                "name": "Bark probability", "unique_id": "woofalytics_bark_probability",
+                "state_topic": f"{self.BASE}/probability", "unit_of_measurement": "%",
+                "state_class": "measurement", "icon": "mdi:dog"},
+            "sensor/woofalytics/direction/config": {
+                "name": "Bark direction", "unique_id": "woofalytics_direction",
+                "state_topic": f"{self.BASE}/direction", "unit_of_measurement": "°",
+                "icon": "mdi:compass"},
+            "sensor/woofalytics/microphone/config": {
+                "name": "Microphone", "unique_id": "woofalytics_microphone",
+                "state_topic": f"{self.BASE}/microphone", "entity_category": "diagnostic",
+                "icon": "mdi:microphone"},
+            "sensor/woofalytics/self_test/config": {
+                "name": "Self-test", "unique_id": "woofalytics_self_test",
+                "state_topic": f"{self.BASE}/self_test", "entity_category": "diagnostic",
+                "json_attributes_topic": f"{self.BASE}/self_test/attributes",
+                "icon": "mdi:test-tube"},
+            "event/woofalytics/bark/config": {
+                "name": "Bark", "unique_id": "woofalytics_bark_event",
+                "state_topic": f"{self.BASE}/event", "event_types": ["bark"]},
+        }
+        for topic, cfg in entities.items():
+            cfg = {k: v for k, v in {**cfg, **avail, "device": dev}.items() if v is not None}
+            self.client.publish(f"homeassistant/{topic}", json.dumps(cfg), retain=True)
+        self.client.publish(f"{self.BASE}/status", "online", retain=True)
+        for topic, value in STATE.retained().items():
+            self.client.publish(f"{self.BASE}/{topic}", value, retain=True)
+
+    def publish(self, topic: str, value, retain: bool = True) -> None:
+        if self.client is not None:
+            self.client.publish(f"{self.BASE}/{topic}",
+                                value if isinstance(value, str) else json.dumps(value),
+                                retain=retain)
+
+
+class State:
+    """The latest values, for the web page and for MQTT re-announces."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.probs: list[float] = []
+        self.values = {"barking": "OFF", "microphone": "starting", "self_test": "running"}
+
+    def retained(self) -> dict:
+        with self.lock:
+            return dict(self.values)
+
+    def set(self, key: str, value: str) -> None:
+        with self.lock:
+            self.values[key] = value
+
+
+STATE = State()
+
+
+# -- capture ----------------------------------------------------------------------------------
+
+def find_device(pa, wanted: str) -> tuple[int | None, str]:
+    inputs = []
+    for i in range(pa.get_device_count()):
+        info = pa.get_device_info_by_index(i)
+        if info.get("maxInputChannels", 0) > 0:
+            inputs.append((i, info.get("name", "?"), int(info["maxInputChannels"])))
+    LOG.info("Input devices: %s", [f"{i}:{n} ({c} ch)" for i, n, c in inputs])
+    for i, name, _c in inputs:
+        if wanted and wanted.lower() in name.lower():
+            return i, name
+    for i, name, _c in inputs:
+        if name in ("default", "pulse"):
+            return i, name                      # Home Assistant's audio service
+    return (inputs[0][0], inputs[0][1]) if inputs else (None, "")
+
+
+def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
+    import pyaudio
+
+    threshold = float(opts.get("threshold", 0.88))
+    ef = EventFilter()
+    recent: list[int] = []
+    clips = Path("/share/woofalytics")
+    before = int(opts.get("clip_seconds_before", 15) * 100)
+    after = int(opts.get("clip_seconds_after", 15) * 100)
+    last_prob_pub = 0.0
+    last_bark_ref = [0.0]
+    while True:
+        pa = pyaudio.PyAudio()
+        idx, name = find_device(pa, str(opts.get("device") or ""))
+        if idx is None:
+            STATE.set("microphone", "not connected")
+            mqtt.publish("microphone", "not connected")
+            LOG.warning("No microphone found - plug in the USB array; retrying in 30 s")
+            pa.terminate()
+            time.sleep(30)
+            continue
+        try:
+            stream = pa.open(format=pyaudio.paInt16, channels=CHANNELS, rate=FS,
+                             frames_per_buffer=CHUNK, input=True, input_device_index=idx)
+        except Exception as err:  # noqa: BLE001
+            LOG.warning("Could not open %s: %s; retrying in 30 s", name, err)
+            pa.terminate()
+            time.sleep(30)
+            continue
+        STATE.set("microphone", name)
+        mqtt.publish("microphone", name)
+        LOG.info("Listening on %s", name)
+        history: list[bytes] = []
+        block: list[bytes] = []
+        saving_until = None
+        try:
+            while True:
+                data = stream.read(CHUNK, exception_on_overflow=False)
+                history.append(data)
+                if saving_until is None and len(history) > before:
+                    del history[:len(history) - before]
+                block.append(data)
+                if len(block) < BLOCKS_PER_WINDOW:
+                    continue
+                stereo = np.frombuffer(b"".join(block), dtype=np.int16).reshape((-1, CHANNELS)).T
+                block = []
+                p = det.probability(stereo)
+                if p is None:
+                    continue
+                with STATE.lock:
+                    STATE.probs = (STATE.probs + [p])[-25:]
+                now = time.time()
+                if now - last_prob_pub >= 2:
+                    with STATE.lock:
+                        peak = max(STATE.probs) if STATE.probs else 0.0
+                    mqtt.publish("probability", f"{peak * 100:.0f}")
+                    last_prob_pub = now
+                recent = (recent + [1 if p >= threshold else 0])[-5:]
+                if sum(recent) >= 3 and ef.fire():          # the original's confirmation
+                    doa = det.direction(stereo)
+                    LOG.info("BARK p=%.2f direction=%s", p, doa)
+                    mqtt.publish("barking", "ON")
+                    STATE.set("barking", "ON")
+                    mqtt.publish("event", {"event_type": "bark", "probability": round(p, 2),
+                                           "direction": doa}, retain=False)
+                    if doa is not None:
+                        mqtt.publish("direction", str(doa))
+                    last_bark = time.time()
+
+                    def _quiet(at=last_bark):
+                        # only the LAST bark's timer turns it off: two barks 8 s
+                        # apart must not end the second one 2 s after it started
+                        if at == last_bark_ref[0]:
+                            mqtt.publish("barking", "OFF")
+                            STATE.set("barking", "OFF")
+                    last_bark_ref[0] = last_bark
+                    threading.Timer(10, _quiet).start()
+                    if opts.get("save_clips", True) and saving_until is None:
+                        saving_until = len(history) + after
+                if saving_until is not None and len(history) >= saving_until:
+                    clips.mkdir(parents=True, exist_ok=True)
+                    path = clips / f"{dt.datetime.now():%Y%m%d-%H%M%S}.wav"
+                    with wave.open(str(path), "wb") as wf:
+                        wf.setnchannels(CHANNELS)
+                        wf.setsampwidth(2)
+                        wf.setframerate(FS)
+                        wf.writeframes(b"".join(history))
+                    LOG.info("Saved %s", path)
+                    saving_until = None
+        except Exception as err:  # noqa: BLE001 - unplugged mid-run: start over
+            LOG.warning("Microphone lost (%s); looking again in 10 s", err)
+            STATE.set("microphone", "not connected")
+            mqtt.publish("microphone", "not connected")
+            try:
+                stream.close()
+            finally:
+                pa.terminate()
+            time.sleep(10)
+
+
+# -- the web page (ingress) -------------------------------------------------------------------
+
+class Page(BaseHTTPRequestHandler):
+    def log_message(self, *args):   # quiet: the page polls every 2 s
+        pass
+
+    def _send(self, code: int, kind: str, body: bytes) -> None:
+        self.send_response(code)
+        self.send_header("Content-type", kind)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = self.path.split("?")[0].rstrip("/")
+        if path in ("", "/index.html"):
+            self._send(200, "text/html", (HERE / "html" / "main.html").read_bytes())
+        elif path.endswith("/api/bark") or path == "/api/bark":
+            with STATE.lock:
+                probs = list(STATE.probs)
+                vals = dict(STATE.values)
+            self._send(200, "application/json", json.dumps({
+                "datetime": dt.datetime.now().isoformat(),
+                "bark_probability": max(probs[-16:]) if probs else 0,
+                "microphone": vals.get("microphone"),
+                "self_test": vals.get("self_test")}).encode())
+        else:
+            self._send(404, "text/plain", b"not found")
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    opts = load_options()
+    LOG.info("Starting Woofalytics (threshold %.2f)", float(opts.get("threshold", 0.88)))
+    det = Detector()
+    mqtt = Mqtt()
+    result = self_test(det, float(opts.get("threshold", 0.88)))
+    summary = (f"found {result['found']}/{result['barks']} barks, {result['false_alarms']} false alarms"
+               if result.get("ok") else f"failed: {result.get('why')}")
+    LOG.info("Self-test on the sample recording: %s", summary)
+    STATE.set("self_test", summary)
+    mqtt.publish("self_test", summary)
+    mqtt.publish("self_test/attributes", result)
+    threading.Thread(target=capture_loop, args=(det, mqtt, opts), daemon=True).start()
+    ThreadingHTTPServer(("", 8000), Page).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
