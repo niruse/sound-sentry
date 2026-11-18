@@ -2,7 +2,7 @@
 FROM python:3.11-slim-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        gcc libc6-dev portaudio19-dev libasound2-plugins alsa-utils \
+        gcc libc6-dev portaudio19-dev libasound2-plugins alsa-utils pulseaudio-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # CPU-only PyTorch (the model is 140 KB; no GPU on the box). numpy<2 for torch 2.2.

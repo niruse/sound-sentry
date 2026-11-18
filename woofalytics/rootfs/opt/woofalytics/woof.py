@@ -224,6 +224,24 @@ STATE = State()
 
 # -- capture ----------------------------------------------------------------------------------
 
+def real_sources() -> list[str]:
+    """Microphones the Supervisor's audio service really has.
+
+    Through PulseAudio the App can always "open" the default input -- with no
+    microphone that is a dummy source that records silence, and the first build
+    said "Listening on pulse" with nothing plugged in. Monitors (of outputs) and
+    the null sink are not microphones.
+    """
+    import subprocess
+    try:
+        out = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True,
+                             text=True, timeout=10).stdout
+    except Exception:  # noqa: BLE001
+        return []
+    names = [line.split("	")[1] for line in out.splitlines() if "	" in line]
+    return [n for n in names if not n.endswith(".monitor") and "auto_null" not in n]
+
+
 def find_device(pa, wanted: str) -> tuple[int | None, str]:
     inputs = []
     for i in range(pa.get_device_count()):
@@ -251,9 +269,21 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     after = int(opts.get("clip_seconds_after", 15) * 100)
     last_prob_pub = 0.0
     last_bark_ref = [0.0]
+    wanted = str(opts.get("device") or "")
     while True:
+        mics = real_sources()
+        source = next((m for m in mics if wanted and wanted.lower() in m.lower()),
+                      mics[0] if mics else None)
+        if source is None:
+            STATE.set("microphone", "not connected")
+            mqtt.publish("microphone", "not connected")
+            LOG.warning("No microphone on the audio service - plug in the USB array; "
+                        "checking again in 30 s")
+            time.sleep(30)
+            continue
+        os.environ["PULSE_SOURCE"] = source      # record THAT mic, not the default
         pa = pyaudio.PyAudio()
-        idx, name = find_device(pa, str(opts.get("device") or ""))
+        idx, name = find_device(pa, wanted)
         if idx is None:
             STATE.set("microphone", "not connected")
             mqtt.publish("microphone", "not connected")
@@ -269,15 +299,20 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
             pa.terminate()
             time.sleep(30)
             continue
-        STATE.set("microphone", name)
-        mqtt.publish("microphone", name)
-        LOG.info("Listening on %s", name)
+        STATE.set("microphone", source)
+        mqtt.publish("microphone", source)
+        LOG.info("Listening on %s (via %s)", source, name)
+        checked = time.time()
         history: list[bytes] = []
         block: list[bytes] = []
         saving_until = None
         try:
             while True:
                 data = stream.read(CHUNK, exception_on_overflow=False)
+                if time.time() - checked > 60:          # unplugged? pulse would go on
+                    checked = time.time()                # feeding silence, not an error
+                    if source not in real_sources():
+                        raise OSError(f"{source} is gone")
                 history.append(data)
                 if saving_until is None and len(history) > before:
                     del history[:len(history) - before]
