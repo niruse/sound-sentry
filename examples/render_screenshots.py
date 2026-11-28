@@ -65,11 +65,31 @@ EVENTS = [
      "direction": 135, "audio_bark_at": 15.0, "sound_in_video": None, "label": None,
      "pictures": [{"camera": "yard", "at": "204301", "file": "yard.jpg"},
                   {"camera": "front_gate", "at": "204301", "file": "gate.jpg"}],
-     "videos": []},
+     "videos": [],
+     "second_opinion": {"verdict": "bark", "dog": 0.62, "baby_cry": 0.01, "level_db": -11.4,
+                        "top": [["Dog", 0.62], ["Bark", 0.55], ["Speech", 0.06]]}},
+    {"id": "20260518-191544", "audio": "20260518-191544.wav", "barks": 1, "probability": 0,
+     "direction": None, "audio_bark_at": 15.0, "sound_in_video": None, "label": "washing_machine_done",
+     "kind": "unknown", "pictures": [], "videos": [],
+     "second_opinion": {"verdict": "Beep, bleep", "dog": 0.0, "baby_cry": 0.0, "level_db": -18.0,
+                        "top": [["Beep, bleep", 0.44], ["Microwave oven", 0.21], ["Alarm clock", 0.12]]}},
 ]
+LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": "0.16.1",
+        "microphone": STATES["sensor.sound_sentry_microphone"][0],
+        "self_test": "found 17/17 barks, 0 false alarms",
+        "microphones": [{"id": "main", "name": "", "microphone": STATES["sensor.sound_sentry_microphone"][0],
+                         "level": "-41", "work_ms": 3.9, "bark_probability": 0.07,
+                         "levels": [-47 + (i * 7 % 5) + (30 if i in (38, 39, 40, 97, 98) else 0) + (14 if 120 < i < 127 else 0)
+                                    for i in range(150)]}]}
 
 
-SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "other"], "other": "other", "catalog": [],
+SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "washing_machine_done", "gate_squeak", "other"],
+          "other": "other", "catalog": ["Baby cry, infant cry", "Doorbell", "Glass", "Smoke detector, smoke alarm"],
+          "names": {},
+          "training": {"washing_machine_done": {"state": "ready", "accuracy": 0.94, "positives": 11,
+                                                "negatives": 23, "needed": 8, "learning": False},
+                       "gate_squeak": {"state": "collecting", "accuracy": None, "positives": 3,
+                                       "negatives": 31, "needed": 8, "learning": False}},
           "cameras": [{"id": "camera.yard", "name": "Yard"}, {"id": "camera.front_gate", "name": "Front gate"}],
           "default_cameras": ["camera.yard", "camera.front_gate"], "default_video": True,
           "sounds": [
@@ -77,7 +97,11 @@ SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "other"], "other": "other",
               {"id": "baby_cry", "name": "Baby crying", "source": "general", "enabled": True,
                "classes": ["Baby cry, infant cry"], "threshold": 0.3},
               {"id": "doorbell", "name": "Doorbell", "source": "general", "enabled": True,
-               "classes": ["Doorbell"], "threshold": 0.3}]}
+               "classes": ["Doorbell"], "threshold": 0.3},
+              {"id": "washing_machine_done", "name": "Washing machine done", "source": "trained",
+               "enabled": True, "classes": [], "threshold": 0.3},
+              {"id": "gate_squeak", "name": "Gate squeak", "source": "trained", "enabled": False,
+               "classes": [], "threshold": 0.3}]}
 
 
 # --- pictures: drawn scenes, no real camera frames --------------------------------------
@@ -229,19 +253,26 @@ def dashboard_html() -> str:
             f'<div class="cols">{cols}</div><div class="note">Sample data</div>')
 
 
-def events_html() -> str:
-    """The App's real page, with fetch() answered from the invented events."""
+def page_html(tab: str = "events", lang: str = "en", help_open: bool = False) -> str:
+    """The App's real page on one of its tabs, with fetch() answered from the invented data."""
     page = PAGE.read_text(encoding="utf-8")
+    sounds = dict(SOUNDS)
+    if lang != "en":                      # the real translated names of the catalog
+        models = PAGE.parent.parent / "models"
+        import zipfile
+        with zipfile.ZipFile(models / "yamnet.tflite") as packed:
+            sounds["catalog"] = packed.read(packed.namelist()[0]).decode().splitlines()
+        sounds["names"] = {lang: (models / f"names_{lang}.txt").read_text(encoding="utf-8").splitlines()}
     pics = {"yard": data_uri(scene("yard")), "gate": data_uri(scene("gate"))}
     stub = f"""<script>
-const SAMPLE = {{'api/bark': {{bark_probability: 0.07, threshold: 0.88,
-  microphone: {json.dumps(STATES['sensor.sound_sentry_microphone'][0])}, self_test: 'found 17/17 barks, 0 false alarms'}},
+const SAMPLE = {{'api/bark': {json.dumps(LIVE)},
   'api/events': {json.dumps(EVENTS)},
-  'api/sounds': {json.dumps(SOUNDS)}}};
+  'api/sounds': {json.dumps(sounds)}}};
 const WAVE = {{seconds: 30, peak_db: -9.5, peaks: Array.from({{length: 240}}, (_, i) =>
   Math.min(1, 0.04 + 0.03 * Math.abs(Math.sin(i * 1.7)) + ([118, 122, 127, 131, 140].some(b => Math.abs(i - b) < 2) ? 0.5 + 0.5 * Math.abs(Math.sin(i)) : 0)))}};
 window.fetch = async url => ({{json: async () => url.includes('wave=1') ? WAVE : SAMPLE[url]}});
-try {{ localStorage.setItem('sentry-lang', 'en'); localStorage.setItem('sentry-tab', 'events'); }} catch (e) {{}}
+try {{ localStorage.setItem('sentry-lang', {json.dumps(lang)}); localStorage.setItem('sentry-tab', {json.dumps(tab)}); }} catch (e) {{}}
+if ({json.dumps(help_open)}) addEventListener('load', () => document.querySelectorAll('section.on details.help').forEach(d => {{ d.open = true; }}));
 const PICS = {json.dumps(pics)};
 setInterval(() => {{                       // drawn pictures instead of camera files
   document.querySelectorAll('figure img, figure video').forEach(m => {{
@@ -293,8 +324,13 @@ def browser() -> str:
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     exe, tmp = browser(), Path(tempfile.mkdtemp())
+    dark = "--force-dark-mode"
     for name, page, width, scheme in (("dashboard", dashboard_html(), 1180, None),
-                                      ("events-page", events_html(), 1000, "--force-dark-mode")):
+                                      ("events-page", page_html("events"), 1000, dark),
+                                      ("page-live", page_html("live", help_open=True), 1000, dark),
+                                      ("page-sounds", page_html("sounds"), 1000, dark),
+                                      ("page-status", page_html("status", help_open=True), 1000, dark),
+                                      ("page-events-he", page_html("events", "he", help_open=True), 520, dark)):
         src = tmp / f"{name}.html"
         src.write_text(page, encoding="utf-8")
         target = OUT / f"{name}.png"

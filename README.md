@@ -83,6 +83,46 @@ A sound of your own is used only after it was right about at least 75% of the cl
 back in its own check; until then it stays a label. More about it in
 [the docs](sound_sentry/DOCS.md).
 
+## The App's page
+
+Open it with **Open web UI** (or from the sidebar). It has four tabs, each opening with a
+short "What am I looking at?" explanation, in Hebrew, English or Russian.
+
+### Live
+How sure the bark model is right now against its threshold, and how loud the microphone
+hears over the last five minutes — the first place to look when nothing is detected
+(too quiet?) or too much is (too loud a room?).
+
+![The Live tab](examples/images/page-live.png)
+
+### Events
+Everything that was heard, newest first. Each event has the **wave** of its clip with a
+line at the moment the App reacted (tap the wave to play from there), the clip itself —
+played louder than recorded — the general model's **second opinion**, the cameras' pictures
+and videos, and the **What was it?** buttons that teach the App. **Record now** keeps the
+last seconds as an event of your own.
+
+![The Events tab](examples/images/events-page.png)
+
+### Sounds
+The list of sounds: the bark, the ones you added from the general model's list, and your
+own. Each can be switched on or off and has its own cameras. A sound of your own shows how
+its learning stands — how many labelled clips it has, how it did in its own check — and a
+**Learn now** button. The box at the bottom adds a sound: search the 521, or type a name.
+
+![The Sounds tab](examples/images/page-sounds.png)
+
+### Status
+The microphone in use and its level, how long the bark model works on each piece of
+sound, the self-test, the version and how many events are kept.
+
+![The Status tab](examples/images/page-status.png)
+
+### In Hebrew (and on a phone)
+The same page, right to left, with the sounds' names translated.
+
+<img src="examples/images/page-events-he.png" alt="The Events tab in Hebrew" width="380">
+
 ## Dashboard and automations
 
 [`examples/dashboard.yaml`](examples/dashboard.yaml) is a ready dashboard made of built-in cards
