@@ -41,6 +41,7 @@ import torch
 import torchaudio
 import torchaudio.transforms as T
 
+from detectors import Watch, event_types, listening, sound_discovery, worth_asking
 from event_filter import EventFilter
 from second_opinion import Judge, level_db
 from sounds import OTHER, Sounds
@@ -170,6 +171,7 @@ class Mqtt:
 
     def __init__(self) -> None:
         self.client = None
+        self._turns: dict[str, int] = {}
         try:
             import paho.mqtt.client as mqtt
             info = self._service()
@@ -232,7 +234,7 @@ class Mqtt:
                 "icon": "mdi:scale-balance"},
             "event/sound_sentry/bark/config": {
                 "name": "Bark", "unique_id": "sound_sentry_bark_event",
-                "state_topic": f"{self.BASE}/event", "event_types": ["bark"]},
+                "state_topic": f"{self.BASE}/event", "event_types": event_types(SOUNDS.all())},
             "image/sound_sentry/last_bark_picture/config": {
                 "name": "Last bark picture", "unique_id": "sound_sentry_last_bark_picture",
                 "image_topic": f"{self.BASE}/picture", "content_type": "image/jpeg",
@@ -247,6 +249,7 @@ class Mqtt:
             cfg = {k: v for k, v in {**cfg, **avail, "device": dev}.items() if v is not None}
             self.client.publish(f"homeassistant/{topic}", json.dumps(cfg), retain=True)
         self.client.publish(f"{self.BASE}/status", "online", retain=True)
+        self.announce_sounds(with_event=False)
         for topic, value in STATE.retained().items():
             self.client.publish(f"{self.BASE}/{topic}", value, retain=True)
 
@@ -256,6 +259,40 @@ class Mqtt:
                                 value if isinstance(value, str) else json.dumps(value),
                                 retain=retain)
 
+
+    def announce_sounds(self, with_event: bool = True) -> None:
+        """A "heard" sensor for every catalog sound that is switched on; the others'
+        sensors are removed. Called at start and whenever the list is edited."""
+        if self.client is None:
+            return
+        dev = {"identifiers": ["sound_sentry"]}
+        avail = {"availability_topic": f"{self.BASE}/status"}
+        sounds = SOUNDS.all()
+        for topic, cfg in sound_discovery(sounds, self.BASE).items():
+            payload = "" if cfg is None else json.dumps({**cfg, **avail, "device": dev})
+            self.client.publish(f"homeassistant/{topic}", payload, retain=True)
+            if cfg is not None:
+                self.client.publish(cfg["state_topic"], "OFF", retain=True)
+        if with_event:                        # the event entity lists every kind it can fire
+            self.client.publish("homeassistant/event/sound_sentry/bark/config", json.dumps({
+                "name": "Bark", "unique_id": "sound_sentry_bark_event",
+                "state_topic": f"{self.BASE}/event", "event_types": event_types(sounds),
+                **avail, "device": dev}), retain=True)
+
+    def forget_sound(self, sound_id: str) -> None:
+        if self.client is not None:
+            self.client.publish(f"homeassistant/binary_sensor/sound_sentry/sound_{sound_id}/config",
+                                "", retain=True)
+
+    def pulse(self, sound_id: str, seconds: float) -> None:
+        """A sound's sensor goes on now and off `seconds` after the LAST time it was heard."""
+        turn = self._turns[sound_id] = self._turns.get(sound_id, 0) + 1
+        self.publish(f"sound/{sound_id}", "ON")
+
+        def off() -> None:
+            if self._turns.get(sound_id) == turn:
+                self.publish(f"sound/{sound_id}", "OFF")
+        threading.Timer(seconds, off).start()
 
     def publish_raw(self, topic: str, payload: bytes) -> None:
         if self.client is not None:
@@ -887,6 +924,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
         else:
             LOG.warning("Second opinion is not available: %s", judge.why)
     judged: list[str] = []                  # events already given to the judge
+    watch = Watch()                         # the catalog sounds: which were just heard
+    look_at, look_peak = 0.0, -120.0        # the general model looks twice a second
     unknown_limit = max(0, int(opts.get("unknown_noise_per_day", 20) or 0))
     unknown_day, unknown_count, unknown_last = "", 0, 0.0    # at most that many a day
 
@@ -1025,6 +1064,32 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                     background = window_db
                 elif not loud_at:
                     background += 0.005 * (window_db - background)
+                # -- the catalog sounds: twice a second the general model is shown the
+                #    last second, when that second stands out from the room at all
+                look_peak = max(look_peak, window_db)
+                if judge is not None and judge.available and time.time() - look_at >= 0.5:
+                    wanted, peak_db = listening(SOUNDS.all()), look_peak
+                    look_at, look_peak = time.time(), -120.0
+                    heard_now = []
+                    if wanted and worth_asking(peak_db, background) and len(history) >= 98:
+                        second = np.frombuffer(b"".join(history[-98:]), dtype=np.int16).reshape((-1, CHANNELS))
+                        mono = torch.from_numpy(second.astype(np.float32).mean(axis=1) / 32768.0)
+                        scores = judge.classify(det.resample(mono).numpy())
+                        heard_now = watch.update(wanted, scores, judge.index, look_at)
+                    elif wanted:
+                        watch.miss(wanted)
+                    for sound, score in heard_now:
+                        event = clip_event or event_stamp()
+                        last_event_at, loud_at = time.time(), 0.0
+                        note_event(clips, event, score, None, round(len(history) / 100, 1), kind=sound["id"])
+                        LOG.info("HEARD %s (%.2f): event %s", sound["id"], score, event)
+                        cams, seconds = cameras.plan(sound)
+                        cameras.on_bark(event, cams=cams, record=seconds)
+                        mqtt.pulse(sound["id"], cfg["barking_seconds"])
+                        mqtt.publish("event", {"event_type": sound["id"], "probability": round(score, 2),
+                                               "direction": None}, retain=False)
+                        if opts.get("save_clips", True) and saving_until is None:
+                            saving_until, clip_event = len(history) + after, event
                 if started:
                     event = event_stamp()
                     note_event(clips, event, 0.0, None, round(len(history) / 100, 1), kind=started)
@@ -1129,6 +1194,7 @@ INGRESS_ONLY = frozenset({"172.30.32.2"})
 class Page(BaseHTTPRequestHandler):
     threshold = 0.88            # set in main(), shown as the line on the page's bar
     cameras = None              # the Cameras object, once the listener has made it
+    mqtt = None                 # the Mqtt object: told when the list of sounds changes
     allowed: frozenset | None = INGRESS_ONLY     # None = anyone (the tests)
 
     def log_message(self, *args):   # quiet: the page polls every 2 s
@@ -1231,6 +1297,10 @@ class Page(BaseHTTPRequestHandler):
             self._json(400, {"ok": False, "error": why})
             return
         LOG.info("Sounds: %s %s", action, sound.get("id"))
+        if self.mqtt is not None:
+            if action == "remove":
+                self.mqtt.forget_sound(sound["id"])
+            self.mqtt.announce_sounds()
         self._json(200, {"ok": True, "sound": sound, "sounds": SOUNDS.all(), "labels": SOUNDS.labels()})
 
     KINDS = {"wav": "audio/wav", "jpg": "image/jpeg", "mp4": "video/mp4", "json": "application/json"}
@@ -1307,8 +1377,13 @@ def main() -> None:
     moved = move_old_events(OLD_EVENTS, EVENTS)
     if moved:
         LOG.info("Moved %d event file(s) from %s to %s", moved, OLD_EVENTS, EVENTS)
+    try:
+        torch.set_num_threads(1)     # tiny tensors: more threads only cost time
+    except Exception:  # noqa: BLE001
+        pass
     det = Detector()
     mqtt = Mqtt()
+    Page.mqtt = mqtt
     result = self_test(det, float(opts.get("threshold", 0.88)))
     summary = (f"found {result['found']}/{result['barks']} barks, {result['false_alarms']} false alarms"
                if result.get("ok") else f"failed: {result.get('why')}")

@@ -204,8 +204,15 @@ camera pictures.
   the usual mix-up, and because it is a sound worth recognising by itself.
 - A few dozen of each is a sensible amount before retraining.
 
-Detecting the new sounds live, and learning them from your labels, are the next
-versions; this one collects and labels. Retraining is not part of the App yet. The original project's notebook
+**Catalog sounds are detected live.** A sound added from the general model's list and
+switched on gets its own "heard" sensor in Home Assistant (`binary_sensor.sound_sentry_<id>`),
+and the event entity fires with the sound's id as its type. Twice a second the general
+model is shown the last second of sound - only when that second stands out from the room
+by 10 dB, so the room's own noise is not judged - and two of three looks over the sound's
+threshold (0.3 unless changed) make an event, at most one every 10 seconds per sound.
+
+Learning a sound of your own from your labels is the next version; for now such a sound
+is a label only. Retraining is not part of the App yet. The original project's notebook
 (`notebooks/woofalytics-model.ipynb`, see [docs/original](https://github.com/niruse/sound-sentry/blob/main/docs/original/README.md))
 does it on a computer, from clips and a list of where the barks are.
 

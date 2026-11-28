@@ -99,11 +99,48 @@ if judge.available:
     assert loud["verdict"] == "bark" and loud["dog"] >= 0.2 and loud["ms"] > 0, loud
     quiet = judge.judge(sound[:3 * 16000] * 0.015)            # the same, 36 dB quieter
     assert quiet["verdict"] == "bark" and quiet["level_db"] < -30, quiet   # judged on its own level
+    scores = judge.classify(sound[:3 * 16000])
+    assert scores.shape == (521,) and judge.index["Dog"] == 69 and float(scores[judge.index["Dog"]]) >= 0.2
     silent = judge.judge(np.zeros(3 * 16000, dtype=np.float32))
     assert silent["dog"] < 0.05 and silent["baby_cry"] < 0.05, silent
     print("second opinion ok (real YAMNet):", loud["top"][0], f"{loud['ms']} ms")
 else:
     print("second opinion: no LiteRT here, only the arithmetic was checked -", judge.why)
+
+# -- the catalog sounds: when is one "heard"
+import detectors as det_mod  # noqa: E402
+
+IDX = {"Speech": 0, "Baby cry, infant cry": 1, "Doorbell": 2}
+CRY = {"id": "baby_cry", "name": "Baby crying", "source": "general", "enabled": True,
+       "classes": ["Baby cry, infant cry", "Not in the model"], "threshold": 0.3}
+BELL = {"id": "doorbell", "name": "Doorbell", "source": "general", "enabled": True,
+        "classes": ["Doorbell"], "threshold": 0.5}
+OFF = {**BELL, "id": "off_one", "enabled": False}
+OWN = {"id": "my_sound", "name": "Mine", "source": "trained", "enabled": True, "classes": []}
+BARK = {"id": "bark", "name": "Dog bark", "source": "original", "enabled": True, "classes": ["Dog"]}
+assert [x["id"] for x in det_mod.listening([BARK, CRY, BELL, OFF, OWN])] == ["baby_cry", "doorbell"]
+assert det_mod.sound_score(CRY, [0.9, 0.4, 0.1], IDX) == 0.4 and det_mod.sound_score(OWN, [0.9, 0.4, 0.1], IDX) == 0.0
+assert det_mod.worth_asking(-30, -47) and not det_mod.worth_asking(-40, -47)       # 10 dB over the room
+assert not det_mod.worth_asking(-30, None) and not det_mod.worth_asking(-60, -80)   # no level yet; too faint
+w = det_mod.Watch()
+both = [CRY, BELL]
+assert w.update(both, [0.0, 0.4, 0.6], IDX, 100.0) == []                            # one look is not enough
+fired = w.update(both, [0.0, 0.5, 0.2], IDX, 100.5)                                 # cry: 2 of 3; bell: 1
+assert [(x["id"], sc) for x, sc in fired] == [("baby_cry", 0.5)]
+assert [x["id"] for x, _ in w.update(both, [0.0, 0.9, 0.9], IDX, 101.0)] == ["doorbell"]   # bell: 2 of 3
+assert w.update(both, [0.0, 0.9, 0.9], IDX, 101.5) == []                            # both in their quiet time
+assert w.update(both, [0.0, 0.9, 0.0], IDX, 102.0) == []                            # the cry is in its quiet time
+w.miss(both)
+w.miss(both)                                                                        # two silent looks: forgotten
+assert w.update(both, [0.0, 0.9, 0.0], IDX, 111.0) == []
+assert [x["id"] for x, _ in w.update(both, [0.0, 0.9, 0.0], IDX, 111.5)] == ["baby_cry"]   # quiet time over
+disc = det_mod.sound_discovery([BARK, CRY, OFF, OWN], "sound_sentry")
+assert disc["binary_sensor/sound_sentry/sound_baby_cry/config"]["state_topic"] == "sound_sentry/sound/baby_cry"
+assert disc["binary_sensor/sound_sentry/sound_baby_cry/config"]["unique_id"] == "sound_sentry_sound_baby_cry"
+assert disc["binary_sensor/sound_sentry/sound_off_one/config"] is None                # off: its sensor goes
+assert disc["binary_sensor/sound_sentry/sound_my_sound/config"] is None and len(disc) == 3   # the bark has its own
+assert det_mod.event_types([BARK, CRY, BELL, OFF, OWN]) == ["bark", "baby_cry", "doorbell"]
+print("detectors ok")
 
 # -- detection settings
 d = sentry.detection_settings({})

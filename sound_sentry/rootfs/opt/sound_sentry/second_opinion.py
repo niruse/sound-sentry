@@ -14,6 +14,7 @@ Nothing here imports the bark model or Home Assistant, so the tests load it alon
 """
 from __future__ import annotations
 
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -76,8 +77,10 @@ class Judge:
     def __init__(self, model: Path, threads: int = 1) -> None:
         self.available = False
         self.why = ""
+        self._lock = threading.Lock()
         self._interpreter = None
         self.labels: list[str] = []
+        self.index: dict[str, int] = {}
         try:
             try:
                 from ai_edge_litert.interpreter import Interpreter
@@ -90,28 +93,42 @@ class Judge:
             self._interpreter.allocate_tensors()
             self._input = self._interpreter.get_input_details()[0]
             self._output = self._interpreter.get_output_details()[0]
+            self.index = {name: i for i, name in enumerate(self.labels)}
             self.available = True
         except Exception as err:  # noqa: BLE001 - an opinion is optional
             self.why = f"{type(err).__name__}: {err}"
+
+    def classify(self, sound: np.ndarray) -> np.ndarray | None:
+        """The highest score each of the 521 classes reaches in the sound.
+
+        sound: mono, 16 kHz, floats in -1..1 at any level - it is brought to one
+        level first. None when the model is unavailable. One call at a time: the
+        interpreter is not shared between threads (see the lock).
+        """
+        if not self.available:
+            return None
+        sound = np.asarray(sound, dtype=np.float32).reshape(-1)
+        sound = sound - float(sound.mean()) if sound.size else sound
+        peak = float(np.abs(sound).max()) if sound.size else 0.0
+        if peak > 0:
+            sound = np.clip(sound * (JUDGE_PEAK / peak), -1.0, 1.0)
+        best = None
+        with self._lock:
+            for piece in windows(sound):
+                self._interpreter.set_tensor(self._input["index"], piece.reshape(self._input["shape"]))
+                self._interpreter.invoke()
+                scores = self._interpreter.get_tensor(self._output["index"])[0]
+                best = scores.copy() if best is None else np.maximum(best, scores)
+        return best
 
     def judge(self, sound: np.ndarray) -> dict[str, Any] | None:
         """sound: mono, 16 kHz, floats in -1..1 (any level). None when unavailable."""
         if not self.available:
             return None
         sound = np.asarray(sound, dtype=np.float32).reshape(-1)
-        sound = sound - float(sound.mean()) if sound.size else sound
-        heard = level_db(sound)
-        peak = float(np.abs(sound).max()) if sound.size else 0.0
-        if peak > 0:
-            sound = np.clip(sound * (JUDGE_PEAK / peak), -1.0, 1.0)
+        heard = level_db(sound - float(sound.mean())) if sound.size else level_db(sound)
         started = time.perf_counter()
-        best = None
-        for piece in windows(sound):
-            self._interpreter.set_tensor(self._input["index"], piece.reshape(self._input["shape"]))
-            self._interpreter.invoke()
-            scores = self._interpreter.get_tensor(self._output["index"])[0]
-            best = scores.copy() if best is None else np.maximum(best, scores)
-        result = summarise(best, self.labels)
+        result = summarise(self.classify(sound), self.labels)
         result["ms"] = round((time.perf_counter() - started) * 1000, 1)
         result["level_db"] = heard
         return result

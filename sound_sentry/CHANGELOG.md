@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0
+- **The catalog sounds are detected live.** A sound you add from the general model's list
+  (a baby crying, a door bell, glass...) and switch on is now listened for all the time:
+  twice a second the general model is shown the last second, when it stands out from the
+  room. Two of three looks over the sound's threshold make an event - with its clip, the
+  cameras chosen for that sound, a sensor of its own in Home Assistant, and the event
+  entity firing with the sound's id.
+- The bark is still detected by the original model. Sounds of your own (learned from
+  labels) are not detected yet.
+- The original model now uses one processor thread.
+
 ## 0.11.0 - the App is now called Sound Sentry
 - It listens for more than dogs, so **Woofalytics is now Sound Sentry**. The bark model
   of the original Woofalytics project is still what detects barks, and its author is
