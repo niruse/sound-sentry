@@ -225,6 +225,8 @@ assert woof.parse_range("bytes=x-y", 10) is None
 print("range ok")
 
 
+import json  # noqa: E402,F811
+
 # -- cameras: files carry the event's name
 class FakeMqtt:
     def __init__(self):
@@ -261,7 +263,7 @@ rec = [b for p, b in calls if p == "services/camera/record"]
 assert len(rec) == 2 and rec[0]["duration"] == 10
 assert rec[0]["filename"] == "/media/woofalytics/20260101-000000_front_gate_000005.mp4", rec
 got = []
-c.capture = got.append
+c.capture = lambda stamp, cams, record: got.append(stamp)
 assert c.on_bark("20260101-000000", now=1000.0) is True
 assert c.on_bark("20260101-000000", now=1010.0) is False
 assert c.on_bark("20260101-000000", now=1031.0) is True
@@ -269,6 +271,24 @@ assert c.on_bark("20260101-000040", now=1032.0) is True   # a new event: always
 time.sleep(0.2)
 assert len(got) == 3 and got[0].startswith("20260101-000000_{cam}_"), got
 assert woof.Cameras({}, mq).on_bark("20260101-000000") is False
+# what one sound asks for: its cameras and whether it wants a video
+plan = woof.Cameras({"cameras": ["camera.a", "camera.b"], "camera_record_seconds": 0}, mq)
+assert plan.plan(None) == (["camera.a", "camera.b"], 0) and plan.plan({"cameras": None, "video": None}) == (["camera.a", "camera.b"], 0)
+assert plan.plan({"cameras": ["camera.c"], "video": True}) == (["camera.c"], 20)      # no length set: 20 s
+assert plan.plan({"cameras": [], "video": True}) == ([], 20) and plan.plan({"cameras": None, "video": False})[1] == 0
+long = woof.Cameras({"cameras": [], "camera_record_seconds": 45}, mq)
+assert long.plan({"video": True}) == ([], 45) and long.plan({"cameras": ["camera.c"]}) == (["camera.c"], 45)
+shots = []
+long.capture = lambda stamp, cams, record: shots.append((cams, record))
+assert long.on_bark("20260101-000100", cams=["camera.c"], record=0) is True          # no cameras in the options
+assert long.on_bark("20260101-000200", cams=[], record=0) is False                    # this sound wants none
+time.sleep(0.2)
+assert shots == [(["camera.c"], 0)], shots
+long._call = lambda path, body=None, timeout=20: json.dumps([
+    {"entity_id": "camera.yard", "attributes": {"friendly_name": "Yard"}},
+    {"entity_id": "light.kitchen", "attributes": {}},
+    {"entity_id": "camera.gate", "attributes": {"friendly_name": "Front gate"}}]).encode()
+assert long.available() == [{"id": "camera.gate", "name": "Front gate"}, {"id": "camera.yard", "name": "Yard"}]
 print("cameras ok")
 
 # -- the web page: events list and files, over real HTTP
@@ -334,7 +354,16 @@ assert [x["id"] for x in listed["sounds"]] == ["bark", "baby_cry"] and listed["l
 assert listed["catalog"] == CATALOG
 st, made = post("/api/sounds", {"action": "add", "name": "Doorbell", "classes": ["Doorbell", "Nonsense"]})
 assert st == 200 and made["sound"] == {"id": "doorbell", "name": "Doorbell", "source": "general",
-                                       "enabled": True, "classes": ["Doorbell"], "threshold": 0.3}, made
+                                       "enabled": True, "classes": ["Doorbell"], "threshold": 0.3,
+                                       "cameras": None, "video": None}, made
+# cameras per sound: its own list, none, or back to the options'
+st, own = post("/api/sounds", {"action": "update", "id": "doorbell", "video": True,
+                               "cameras": ["camera.front_door", "light.x", "camera.Bad Name", 7]})
+assert st == 200 and own["sound"]["cameras"] == ["camera.front_door"] and own["sound"]["video"] is True
+assert post("/api/sounds", {"action": "update", "id": "doorbell", "cameras": []})[1]["sound"]["cameras"] == []
+back = post("/api/sounds", {"action": "update", "id": "doorbell", "cameras": None, "video": None})[1]["sound"]
+assert back["cameras"] is None and back["video"] is None
+assert listed["cameras"] == [] and listed["default_cameras"] == [] and listed["default_video"] is False
 st, made = post("/api/sounds", {"action": "add", "name": "Washing machine beep"})
 assert st == 200 and made["sound"]["id"] == "washing_machine_beep" and made["sound"]["source"] == "trained"
 assert made["sound"]["enabled"] is False and "washing_machine_beep" in made["labels"]

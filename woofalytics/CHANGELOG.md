@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+- **Cameras per sound.** On the Sounds tab each sound chooses its cameras - the ones from
+  the options, its own selection, or none - and whether a video is recorded. The list of
+  cameras comes from Home Assistant.
+
 ## 0.9.1
 - `microphone_volume` now defaults to 0 (leave the volume as it is). 0.8.0 set it to
   100 % by default, which on a quiet microphone filled the recordings with noise.

@@ -1,5 +1,5 @@
 name: Woofalytics
-version: "0.9.1"
+version: "0.10.0"
 slug: woofalytics
 description: >-
   Dog-bark detection from any USB microphone (plus direction with a 2-microphone

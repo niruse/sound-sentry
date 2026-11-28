@@ -25,6 +25,7 @@ OTHER = "other"                      # the label for "none of the sounds"
 # Labels written by earlier versions, and what they mean now.
 LEGACY_LABELS = {"not_bark": OTHER}
 ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
+CAMERA_RE = re.compile(r"^camera\.[a-z0-9_]+$")
 RESERVED = {OTHER, "not_bark", "unknown", "manual", "all", "none"}
 
 DEFAULTS: list[dict[str, Any]] = [
@@ -63,7 +64,7 @@ class Sounds:
         clean = [s for s in (self._clean(item) for item in stored) if s]
         known = {s["id"] for s in clean}
         # The built-in sounds are always there (a file from an older version, or none).
-        clean = [dict(d) for d in DEFAULTS if d["id"] not in known] + clean
+        clean = [self._clean(d) for d in DEFAULTS if d["id"] not in known] + clean
         with self._lock:
             self._sounds = clean
 
@@ -98,9 +99,17 @@ class Sounds:
             threshold = min(0.99, max(0.05, float(item.get("threshold", 0.3))))
         except (TypeError, ValueError):
             threshold = 0.3
+        # Cameras for this sound: None = the cameras chosen in the App's options,
+        # [] = none at all, a list = exactly these. video: None = as the options say.
+        cameras = item.get("cameras")
+        if cameras is not None:
+            cameras = [c for c in cameras if isinstance(c, str) and CAMERA_RE.match(c)] \
+                if isinstance(cameras, list) else None
+        video = item.get("video")
         return {"id": sound_id, "name": str(item.get("name") or sound_id)[:60], "source": source,
                 "enabled": bool(item.get("enabled", False)), "classes": classes,
-                "threshold": threshold}
+                "threshold": threshold, "cameras": cameras,
+                "video": video if isinstance(video, bool) else None}
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -127,13 +136,13 @@ class Sounds:
         return dict(sound), ""
 
     def update(self, sound_id: str, changes: dict[str, Any]) -> tuple[dict | None, str]:
-        """Change name, enabled or threshold (the id and the source stay)."""
+        """Change name, enabled, threshold or the cameras (the id and the source stay)."""
         with self._lock:
             current = next((s for s in self._sounds if s["id"] == sound_id), None)
             if current is None:
                 return None, "no such sound"
             merged = dict(current)
-            for key in ("name", "enabled", "threshold"):
+            for key in ("name", "enabled", "threshold", "cameras", "video"):
                 if key in changes:
                     merged[key] = changes[key]
             clean = self._clean(merged)

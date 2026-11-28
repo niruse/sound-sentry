@@ -573,6 +573,8 @@ class Cameras:
         self.token = os.environ.get("SUPERVISOR_TOKEN")
         self.last = 0.0
         self.last_event = ""
+        self._listed: list[dict[str, str]] = []
+        self._listed_at = 0.0
         if self.cams:
             LOG.info("Cameras at each bark: %s%s", self.cams,
                      f", recording {self.record} s" if self.record else "")
@@ -587,34 +589,73 @@ class Cameras:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read()
 
-    def on_bark(self, event: str, now: float | None = None) -> bool:
+    # A video for a sound that asks for one while the options set no length.
+    DEFAULT_RECORD = 20
+
+    def plan(self, sound: dict | None) -> tuple[list[str], int]:
+        """The cameras and the video length (0 = pictures only) for one sound.
+
+        A sound may name its own cameras ([] = none) and say whether it wants a
+        video; what it leaves open comes from the App's options.
+        """
+        sound = sound or {}
+        cams = self.cams if sound.get("cameras") is None else list(sound["cameras"])
+        video = sound.get("video")
+        if video is None:
+            return cams, self.record
+        return cams, ((self.record or self.DEFAULT_RECORD) if video else 0)
+
+    def available(self) -> list[dict[str, str]]:
+        """Home Assistant's cameras, for the page to choose from (kept for a minute)."""
+        if time.time() - self._listed_at < 60:
+            return self._listed
+        found: list[dict[str, str]] = []
+        try:
+            for state in json.loads(self._call("states")):
+                entity = str(state.get("entity_id") or "")
+                if entity.startswith("camera."):
+                    name = (state.get("attributes") or {}).get("friendly_name") or entity
+                    found.append({"id": entity, "name": str(name)})
+        except Exception as err:  # noqa: BLE001 - the page then shows the ones in use
+            LOG.warning("Could not list Home Assistant's cameras: %s", err)
+            found = [{"id": c, "name": c} for c in self.cams]
+        self._listed, self._listed_at = sorted(found, key=lambda c: c["name"].lower()), time.time()
+        return self._listed
+
+    def on_bark(self, event: str, now: float | None = None, cams: list[str] | None = None,
+                record: int | None = None) -> bool:
         """Start a capture for this event.
 
         The first bark of an event is always captured, so every event has its
         pictures; the cooldown only limits further captures inside one event.
+        cams / record: this sound's own choice (see plan); None = the options'.
         """
         now = time.time() if now is None else now
-        if not self.cams or not self.token:
+        cams = self.cams if cams is None else cams
+        record = self.record if record is None else record
+        if not cams or not self.token:
             return False
         if event == self.last_event and now - self.last < self.cooldown:
             return False
         self.last, self.last_event = now, event
         stamp = f"{event}_{{cam}}_{dt.datetime.now():%H%M%S}"
-        threading.Thread(target=self.capture, args=(stamp,), daemon=True).start()
+        threading.Thread(target=self.capture, args=(stamp, cams, record), daemon=True).start()
         return True
 
-    def capture(self, stamp: str) -> None:
+    def capture(self, stamp: str, cams: list[str] | None = None, record: int | None = None) -> None:
         """stamp: "<event>_{cam}_<HHMMSS>", the file name without its extension."""
+        cams = self.cams if cams is None else cams
+        record = self.record if record is None else record
         try:
             self.FOLDER.mkdir(parents=True, exist_ok=True)
         except OSError as err:
             LOG.warning("Cannot use %s: %s", self.FOLDER, err)
             return
         published = False
-        for cam in self.cams:
+        for cam in cams:
             name = cam.split(".", 1)[1]
-            if self.record:                          # start first: it runs for a while
-                threading.Thread(target=self._record, args=(cam, stamp.format(cam=name)),
+            if record:                               # start first: it runs for a while
+                threading.Thread(target=self._record, args=(cam, stamp.format(cam=name), record),
                                  daemon=True).start()
             try:
                 jpg = self._call(f"camera_proxy/{cam}")
@@ -627,18 +668,19 @@ class Cameras:
                 LOG.warning("No picture from %s: %s", cam, err)
         prune_events(self.FOLDER, self.keep)
 
-    def _record(self, cam: str, base: str) -> None:
+    def _record(self, cam: str, base: str, seconds: int | None = None) -> None:
+        seconds = seconds or self.record or self.DEFAULT_RECORD
         try:
             self._call("services/camera/record",
-                       {"entity_id": cam, "duration": self.record,
+                       {"entity_id": cam, "duration": seconds,
                         "filename": f"/media/woofalytics/{base}.mp4"},
-                       timeout=self.record + 60)
+                       timeout=seconds + 60)
         except Exception as err:  # noqa: BLE001
             LOG.warning("No recording from %s: %s", cam, err)
             return
         video = self.FOLDER / f"{base}.mp4"
         # Home Assistant writes the file when the recording ends.
-        if not wait_for_file(video, self.record + 90):
+        if not wait_for_file(video, seconds + 90):
             LOG.warning("No video file from %s (does this camera stream?)", cam)
             return
         LOG.info("Recorded %s", video.name)
@@ -786,9 +828,11 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     keep_events = int(opts.get("keep_events", 100))
     before = int(opts.get("clip_seconds_before", 15) * 100)
     after = int(opts.get("clip_seconds_after", 15) * 100)
-    if cameras.cams and cameras.record and cameras.sound and opts.get("save_clips", True):
+    Page.cameras = cameras                   # the page lists Home Assistant's cameras
+    longest = max([cameras.plan(s)[1] for s in SOUNDS.all()] + [cameras.record])
+    if longest and cameras.sound and opts.get("save_clips", True):
         # the sound clip must last as long as the videos it goes into
-        after = max(after, (cameras.record + 8) * 100)
+        after = max(after, (longest + 8) * 100)
     last_prob_pub = 0.0
     last_bark_ref = [0.0]
     wanted = str(opts.get("device") or "")
@@ -983,7 +1027,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                     event = clip_event or event_stamp()
                     last_event_at, loud_at = time.time(), 0.0
                     note_event(clips, event, p, doa, round(len(history) / 100, 1))
-                    cameras.on_bark(event)
+                    cams, seconds = cameras.plan(SOUNDS.get("bark"))
+                    cameras.on_bark(event, cams=cams, record=seconds)
                     if judge is not None and judge.available and event not in judged:
                         judged.append(event)
                         del judged[:-50]
@@ -1042,6 +1087,7 @@ INGRESS_ONLY = frozenset({"172.30.32.2"})
 
 class Page(BaseHTTPRequestHandler):
     threshold = 0.88            # set in main(), shown as the line on the page's bar
+    cameras = None              # the Cameras object, once the listener has made it
     allowed: frozenset | None = INGRESS_ONLY     # None = anyone (the tests)
 
     def log_message(self, *args):   # quiet: the page polls every 2 s
@@ -1073,8 +1119,12 @@ class Page(BaseHTTPRequestHandler):
                 "version": os.environ.get("WOOF_VERSION"),
                 "self_test": vals.get("self_test")}).encode())
         elif path.endswith("/api/sounds") or path == "/api/sounds":
+            cams = self.cameras
             self._json(200, {"sounds": SOUNDS.all(), "labels": SOUNDS.labels(), "other": OTHER,
-                             "catalog": SOUNDS.catalog})
+                             "catalog": SOUNDS.catalog,
+                             "cameras": cams.available() if cams is not None else [],
+                             "default_cameras": cams.cams if cams is not None else [],
+                             "default_video": bool(cams.record) if cams is not None else False})
         elif path.endswith("/api/events") or path == "/api/events":
             self._send(200, "application/json", json.dumps(list_events(EVENTS)).encode())
         elif "/media/" in path or path.startswith("media/"):

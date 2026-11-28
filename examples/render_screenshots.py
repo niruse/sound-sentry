@@ -67,6 +67,8 @@ EVENTS = [
 
 
 SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "other"], "other": "other", "catalog": [],
+          "cameras": [{"id": "camera.yard", "name": "Yard"}, {"id": "camera.front_gate", "name": "Front gate"}],
+          "default_cameras": ["camera.yard", "camera.front_gate"], "default_video": True,
           "sounds": [
               {"id": "bark", "name": "Dog bark", "source": "original", "enabled": True, "classes": [], "threshold": 0.3},
               {"id": "baby_cry", "name": "Baby crying", "source": "general", "enabled": True,

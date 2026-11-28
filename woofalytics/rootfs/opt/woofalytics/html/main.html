@@ -56,6 +56,8 @@
   .sound { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
   .sound:first-of-type { border-top:0; }
   .sound .name { font-weight:600; min-width:140px; }
+  .cams { flex-basis:100%; display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
+  .cams label { font-size:13px; color:var(--muted); white-space:nowrap; }
   .err { color:var(--bad); font-size:13px; }
   dl { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px; margin:0; }
   dt { color:var(--muted); } dd { margin:0; word-break:break-word; }
@@ -133,6 +135,8 @@
       on:'on', examples:(n) => `${n} labelled`, remove:'Remove', notLearned:'not learned yet',
       addTitle:'Add a sound', addIntro:'Pick one of the general model\'s 521 sounds from the list, or type any name for a sound of your own.',
       snd_bark:'Dog bark', snd_baby_cry:'Baby crying',
+      cams:'Cameras', camDefault:(n) => `as in the options (${n})`, camChosen:'chosen here', camNone:'none',
+      video:'Video', vidDefault:(on) => `as in the options (${on ? 'on' : 'off'})`, vidYes:'record', vidNo:'pictures only',
       add:'Add', version:'Version', sounds_:'Sounds', eventsKept:'Events kept' },
     he: { live:'חי', events:'אירועים', sounds:'קולות', status:'מצב',
       mic:'מיקרופון', level:'עוצמת קלט', quiet:'שקט מאוד', selftest:'בדיקה עצמית', notConnected:'לא מחובר',
@@ -152,6 +156,8 @@
       on:'פעיל', examples:(n) => `${n} מתויגים`, remove:'הסר', notLearned:'עוד לא נלמד',
       addTitle:'הוספת קול', addIntro:'בחר אחד מ־521 הקולות של המודל הכללי מהרשימה, או הקלד שם חופשי לקול משלך.',
       snd_bark:'נביחת כלב', snd_baby_cry:'בכי תינוק',
+      cams:'מצלמות', camDefault:(n) => `כמו בהגדרות (${n})`, camChosen:'בחירה כאן', camNone:'בלי מצלמות',
+      video:'וידאו', vidDefault:(on) => `כמו בהגדרות (${on ? 'פעיל' : 'כבוי'})`, vidYes:'להקליט', vidNo:'תמונות בלבד',
       add:'הוסף', version:'גרסה', sounds_:'קולות', eventsKept:'אירועים שמורים' },
     ru: { live:'Сейчас', events:'События', sounds:'Звуки', status:'Состояние',
       mic:'Микрофон', level:'Уровень входа', quiet:'очень тихо', selftest:'Самопроверка', notConnected:'не подключён',
@@ -171,6 +177,8 @@
       on:'вкл.', examples:(n) => `помечено: ${n}`, remove:'Удалить', notLearned:'ещё не изучен',
       addTitle:'Добавить звук', addIntro:'Выберите один из 521 звука общей модели из списка или введите любое название для своего звука.',
       snd_bark:'Лай собаки', snd_baby_cry:'Плач ребёнка',
+      cams:'Камеры', camDefault:(n) => `как в настройках (${n})`, camChosen:'выбрать здесь', camNone:'без камер',
+      video:'Видео', vidDefault:(on) => `как в настройках (${on ? 'вкл.' : 'выкл.'})`, vidYes:'записывать', vidNo:'только снимки',
       add:'Добавить', version:'Версия', sounds_:'Звуки', eventsKept:'Сохранено событий' },
   };
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -198,6 +206,7 @@
   // ---- state ------------------------------------------------------------------------
   let tab = store.get('woof-tab') || 'events';
   let live = {}, current = [], shown = '', sounds = [], labels = [], catalog = [], filter = 'all';
+  let cameraList = [], defaultCams = [], defaultVideo = false;
   // the built-in sounds have a name in each language; the others carry the name they were given
   const soundName = s => T[lang]['snd_' + s.id] || T.en['snd_' + s.id] || s.name;
   const labelName = id => id === 'other' ? t('other') : (sounds.find(s => s.id === id) ? soundName(sounds.find(s => s.id === id)) : id);
@@ -373,12 +382,50 @@
         rm.addEventListener('click', async () => { await changeSounds({action: 'remove', id: s.id}); });
         row.append(rm);
       }
+      row.append(cameraRow(s));
       box.append(row);
     }
     const dl = $('catalog');
     if (dl.children.length !== catalog.length) {
       dl.replaceChildren(...catalog.map(c => { const o = el('option'); o.value = c; return o; }));
     }
+  }
+  // Which cameras a sound uses: the ones from the options, its own choice, or none.
+  function cameraRow(s) {
+    const row = el('div', 'cams');
+    const pick = (text, options, value, onChange) => {
+      const lab = el('label', '', text + ' ');
+      const sel = el('select');
+      for (const [v, name] of options) { const o = el('option', '', name); o.value = v; sel.append(o); }
+      sel.value = value;
+      sel.addEventListener('change', () => onChange(sel.value));
+      lab.append(sel);
+      return lab;
+    };
+    const mode = s.cameras == null ? 'default' : (s.cameras.length ? 'chosen' : 'none');
+    row.append(pick(t('cams'), [['default', t('camDefault', defaultCams.length)], ['chosen', t('camChosen')], ['none', t('camNone')]],
+      mode, v => changeSounds({action: 'update', id: s.id,
+        cameras: v === 'default' ? null : (v === 'none' ? [] : (s.cameras && s.cameras.length ? s.cameras : defaultCams.slice()))})));
+    if (mode !== 'none') {
+      row.append(pick(t('video'), [['default', t('vidDefault', defaultVideo)], ['yes', t('vidYes')], ['no', t('vidNo')]],
+        s.video == null ? 'default' : (s.video ? 'yes' : 'no'),
+        v => changeSounds({action: 'update', id: s.id, video: v === 'default' ? null : v === 'yes'})));
+    }
+    if (mode === 'chosen' || (s.cameras && !s.cameras.length && mode === 'chosen')) {
+      const known = cameraList.length ? cameraList : s.cameras.map(id => ({id, name: id}));
+      for (const cam of known) {
+        const lab = el('label');
+        const box2 = el('input'); box2.type = 'checkbox'; box2.checked = s.cameras.includes(cam.id);
+        box2.addEventListener('change', () => {
+          const next = box2.checked ? [...s.cameras, cam.id] : s.cameras.filter(c => c !== cam.id);
+          // an empty choice would mean "none": keep at least the one being unticked visible
+          changeSounds({action: 'update', id: s.id, cameras: next});
+        });
+        lab.append(box2, ' ' + cam.name);
+        row.append(lab);
+      }
+    }
+    return row;
   }
   async function changeSounds(body) {
     $('add-err').textContent = '';
@@ -400,6 +447,7 @@
     try {
       const j = await (await fetch('api/sounds')).json();
       sounds = j.sounds; labels = j.labels; catalog = j.catalog || [];
+      cameraList = j.cameras || []; defaultCams = j.default_cameras || []; defaultVideo = !!j.default_video;
       renderFilter(); renderSounds(); renderEvents(true);
     } catch (e) { /* restarting */ }
   }
