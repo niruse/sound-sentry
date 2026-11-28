@@ -1,9 +1,17 @@
 # Sound Sentry — example automations. Paste the ones you want into automations.yaml
 # (or build them in the UI) and replace the notify service, light and times with yours.
+#
+# Two ways to react to a sound:
+#   - its own sensor. The bark has binary_sensor.sound_sentry_barking; every other sound
+#     you switch on in the App gets one named after it ("Baby crying" ->
+#     binary_sensor.sound_sentry_baby_crying). Simplest for one sound (examples 2, 5, 7).
+#   - the event entity event.sound_sentry_bark, which fires for EVERY sound. Its
+#     event_type attribute says which one ("bark", "baby_cry", ...), and it also carries
+#     probability, direction and - with several microphones - microphone (examples 3, 6).
 
-# 1. A phone notification per bark, with the picture the first camera took.
+# 1. A phone notification per event, with the picture the first camera took.
 #    The App saves the picture before the entity changes, so trigger on the picture.
-- alias: "Sound Sentry: notify with the bark picture"
+- alias: "Sound Sentry: notify with the picture"
   triggers:
     - trigger: state
       entity_id: image.sound_sentry_last_bark_picture
@@ -12,10 +20,12 @@
   actions:
     - action: notify.mobile_app_your_phone
       data:
-        title: "Dog barking"
+        title: >-
+          Heard: {{ (state_attr('event.sound_sentry_bark', 'event_type') or 'bark') | replace('_', ' ') }}
         message: >-
-          {{ ((state_attr('event.sound_sentry_bark', 'probability') or 0) * 100) | round | int }}% sure,
-          direction {{ state_attr('event.sound_sentry_bark', 'direction') }}°
+          {{ ((state_attr('event.sound_sentry_bark', 'probability') or 0) * 100) | round | int }}% sure
+          {%- if state_attr('event.sound_sentry_bark', 'direction') is not none %},
+          direction {{ state_attr('event.sound_sentry_bark', 'direction') }}°{% endif %}
         data:
           image: "/api/image_proxy/image.sound_sentry_last_bark_picture"
           clickAction: "/app/YOUR_APP_SLUG"
@@ -49,6 +59,9 @@
   triggers:
     - trigger: state
       entity_id: event.sound_sentry_bark
+  conditions:
+    # the event entity fires for every sound: count the barks only
+    - "{{ trigger.to_state.attributes.event_type == 'bark' }}"
   actions:
     - action: counter.increment
       target:
@@ -81,3 +94,63 @@
       data:
         title: "Sound Sentry"
         message: "The microphone has been disconnected for 5 minutes."
+
+# 5. A sound from the catalog: the baby is crying.
+#    Switch "Baby crying" on in the App's Sounds tab first; its sensor then appears.
+#    "for" waits out a single short cry: the sensor stays on 10 s after each time it is heard.
+- alias: "Sound Sentry: the baby is crying"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.sound_sentry_baby_crying
+      to: "on"
+      for: "00:00:30"
+  actions:
+    - action: notify.mobile_app_your_phone
+      data:
+        title: "The baby is crying"
+        message: "Crying for half a minute now."
+        data:
+          clickAction: "/app/YOUR_APP_SLUG"
+
+# 6. One automation for several sounds, through the event entity.
+#    event_type is the sound's id: "bark", "baby_cry", and for a sound added from the
+#    catalog its English catalog name in lower case with underscores ("Glass" -> glass,
+#    "Smoke detector, smoke alarm" -> smoke_detector_smoke_alarm).
+- alias: "Sound Sentry: alarm sounds"
+  triggers:
+    - trigger: state
+      entity_id: event.sound_sentry_bark
+  conditions:
+    - "{{ trigger.to_state.attributes.event_type in ['smoke_detector_smoke_alarm', 'glass', 'doorbell'] }}"
+  actions:
+    - action: notify.mobile_app_your_phone
+      data:
+        title: >-
+          Heard: {{ trigger.to_state.attributes.event_type | replace('_', ' ') }}
+        message: >-
+          {{ ((trigger.to_state.attributes.probability or 0) * 100) | round | int }}% sure
+          {%- if trigger.to_state.attributes.microphone %}, microphone
+          {{ trigger.to_state.attributes.microphone }}{% endif %}.
+        data:
+          # break through Do Not Disturb on the phone for these
+          ttl: 0
+          priority: high
+
+# 7. A sound of your own, learned from your labels: the washing machine's end beep.
+#    Add the sound by name in the App, label 8 events as it and 8 as other things, and
+#    switch it on once the Sounds tab says it was learned. Its sensor is named after it.
+#    (For a name that is not in Latin letters, pick the sensor from the entity list: its
+#    id comes from the name's letters as Home Assistant spells them.)
+- alias: "Sound Sentry: the washing machine is done"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.sound_sentry_washing_machine_done
+      to: "on"
+  conditions:
+    # not again for the same wash
+    - "{{ (now() - (this.attributes.last_triggered or as_datetime(0))).total_seconds() > 1800 }}"
+  actions:
+    - action: notify.mobile_app_your_phone
+      data:
+        title: "Laundry"
+        message: "The washing machine has finished."

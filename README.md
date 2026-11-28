@@ -96,10 +96,10 @@ opinion, microphone and self-test, the picture from the last event, history grap
 
 ![Dashboard](examples/images/dashboard.png)
 
-[`examples/automations.yaml`](examples/automations.yaml) has four automations to copy: a phone
+[`examples/automations.yaml`](examples/automations.yaml) has seven automations to copy: a phone
 notification with the event's picture, the yard light on a night bark, a warning after a lot of
-barking, and one for an unplugged microphone. For another sound, use its own sensor, or the
-event entity with the sound's id as the event type.
+barking, an unplugged microphone, a catalog sound (the baby is crying), several sounds through
+the one event entity (smoke alarm, glass, door bell), and a sound of your own once it is learned.
 
 > The pictures on this page are rendered by
 > [`examples/render_screenshots.py`](examples/render_screenshots.py) from the dashboard file and
