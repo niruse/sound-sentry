@@ -106,7 +106,9 @@
         if (at != null) a.addEventListener('loadedmetadata', () => { a.currentTime = Math.max(0, at - 3); }, {once: true});
         card.append(a);
         if (at != null) card.append(el('div', 'muted',
-          'Microphone: the bark is ' + Math.round(at) + ' s into the sound; playback starts 3 s before it. Videos start at the bark.'));
+          'Microphone: the bark is ' + Math.round(at) + ' s into the sound; playback starts 3 s before it. ' +
+          (ev.sound_in_video ? 'The videos below carry this sound: play a video to see and hear the bark together.'
+                             : 'Videos start at the bark.')));
       } else {
         card.append(el('div', 'muted', 'No sound clip for this event.'));
       }

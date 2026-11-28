@@ -53,6 +53,7 @@ for ev in ("20260101-100000", "20260101-110000", "20260102-090000"):
 (folder / "notes.txt").write_text("not an event")
 (folder / "20260101-110000_../evil_110001.jpg".replace("/", "_")).write_bytes(b"x")
 meta = woof.note_event(folder, "20260101-110000", 0.9, 90, 15.0)
+assert abs(meta.pop("bark_epoch") - time.time()) < 5
 assert meta == {"barks": 1, "probability": 0.9, "direction": 90, "audio_bark_at": 15.0}, meta
 meta = woof.note_event(folder, "20260101-110000", 0.95, 80)
 meta = woof.note_event(folder, "20260101-110000", 0.89, 10)
@@ -74,6 +75,37 @@ assert "20260101-100000.wav" not in left and "notes.txt" in left
 assert "20260101-110000_gate_cam_110001.jpg" in left and "20260102-090000.wav" in left
 assert woof.list_events(pathlib.Path("/no/such/folder")) == []
 print("events ok")
+
+# -- the microphone's sound in the videos
+assert woof.parse_duration("  Duration: 00:00:20.03, start: 0.000000, bitrate") == 20.03
+assert woof.parse_duration("Duration: 01:02:03.5,") == 3723.5
+assert woof.parse_duration("no such line") is None and woof.parse_duration(None) is None
+# bark at t=1000, 15 s into the clip (clip starts at 985); a 20 s video ended at 1022 -> began at 1002
+assert woof.sound_offset(1000.0, 15.0, 1022.0, 20.0) == 17.0
+exe = woof.ffmpeg_exe()
+if exe:
+    import subprocess
+    import wave
+    work = pathlib.Path(tempfile.mkdtemp())
+    video, audio = work / "20260101-120000_cam_120001.mp4", work / "20260101-120000.wav"
+    subprocess.run([exe, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=6:size=160x120:rate=10",
+                    "-pix_fmt", "yuv420p", str(video)], check=True)
+    with wave.open(str(audio), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(44100)
+        wf.writeframes(b" " * 2 * 44100 * 30)          # 30 s
+    assert abs(woof.video_seconds(exe, video) - 6.0) < 0.3
+    assert woof.wait_for_file(video, 5, step=0.2) and not woof.wait_for_file(work / "none.mp4", 0.5, step=0.2)
+    assert woof.add_sound(exe, video, audio, 17.0) is True
+    info = subprocess.run([exe, "-hide_banner", "-i", str(video)], capture_output=True, text=True).stderr
+    assert "Video:" in info and "Audio: aac" in info, info
+    assert abs(woof.parse_duration(info) - 13.0) < 0.5, info   # sound from 17 s to 30 s outlasts the picture
+    assert sorted(f.name for f in work.iterdir()) == ["20260101-120000.wav", "20260101-120000_cam_120001.mp4"]
+    assert woof.add_sound(exe, work / "missing.mp4", audio, 0) is False
+    print("video sound ok (real ffmpeg)")
+else:
+    print("video sound: ffmpeg not installed here, only the arithmetic was checked")
 
 # -- Range header
 assert woof.parse_range(None, 10) == (0, 9, False)

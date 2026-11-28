@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+- The bark plays with the video: each camera video gets the microphone's sound,
+  lined up in time (`video_with_sound`, on by default). The sound clip is
+  lengthened to cover the video.
+
 ## 0.5.1
 - Every bark event gets its camera pictures: the cooldown now only limits repeated
   captures inside one event (an event 20 s after another had sound but no pictures).

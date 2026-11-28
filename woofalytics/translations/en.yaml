@@ -48,6 +48,11 @@ configuration:
   camera_record_seconds:
     name: Camera recording (seconds)
     description: Also record a video of this length from each camera, starting at the bark. 0 = pictures only.
+  video_with_sound:
+    name: Microphone sound in the videos
+    description: >-
+      Put the bark's sound from the microphone into each camera video, lined up in
+      time, so playing the video plays the bark. The camera's own sound is replaced.
   camera_cooldown_seconds:
     name: Seconds between camera captures
     description: >-

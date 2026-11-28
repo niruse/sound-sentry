@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import threading
 import time
 import urllib.request
@@ -57,6 +58,7 @@ def load_options() -> dict:
     opts = {"device": "", "threshold": 0.88, "save_clips": True,
             "clip_seconds_before": 15, "clip_seconds_after": 15, "keep_events": 100,
             "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30,
+            "video_with_sound": True,
             "confirm_hits": 3, "confirm_windows": 5, "barking_seconds": 10,
             "min_seconds_between_events": 1, "max_events_per_minute": 4}
     try:
@@ -314,7 +316,8 @@ def note_event(folder: Path, event: str, probability: float, direction: int | No
     try:
         meta = json.loads(path.read_text())
     except (OSError, ValueError):
-        meta = {"barks": 0, "probability": 0.0, "direction": None, "audio_bark_at": audio_bark_at}
+        meta = {"barks": 0, "probability": 0.0, "direction": None,
+                "audio_bark_at": audio_bark_at, "bark_epoch": round(time.time(), 2)}
     meta["barks"] = int(meta.get("barks", 0)) + 1
     if probability >= float(meta.get("probability") or 0):
         meta["probability"] = round(float(probability), 2)
@@ -340,14 +343,14 @@ def list_events(folder: Path) -> list[dict]:
             continue
         ev = events.setdefault(m[1], {"id": m[1], "audio": None, "pictures": [], "videos": [],
                                       "barks": None, "probability": None, "direction": None,
-                                      "audio_bark_at": None})
+                                      "audio_bark_at": None, "sound_in_video": None})
         kind = m[4]
         if kind == "wav" and not m[2]:
             ev["audio"] = name
         elif kind == "json" and not m[2]:
             try:
                 meta = json.loads((folder / name).read_text())
-                for key in ("barks", "probability", "direction", "audio_bark_at"):
+                for key in ("barks", "probability", "direction", "audio_bark_at", "sound_in_video"):
                     ev[key] = meta.get(key)
             except (OSError, ValueError):
                 pass
@@ -377,6 +380,83 @@ def prune_events(folder: Path, keep: int) -> int:
     return len(old)
 
 
+# -- the microphone's sound inside the cameras' videos --------------------------------------
+
+def ffmpeg_exe() -> str | None:
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001
+        import shutil
+        return shutil.which("ffmpeg")
+
+
+def parse_duration(text: str) -> float | None:
+    """Seconds from ffmpeg's "Duration: 00:00:20.03" line."""
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", text or "")
+    return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else None
+
+
+def sound_offset(bark_epoch: float, audio_bark_at: float,
+                 video_end_epoch: float, video_seconds: float) -> float:
+    """Where in the sound clip the video starts, in seconds.
+
+    The clip starts audio_bark_at seconds before the bark. A camera recording
+    starts a little after the bark (the stream has to come up), which nobody
+    reports - but its file is finished when the recording ends, so its start is
+    its end minus its length.
+    """
+    return (video_end_epoch - video_seconds) - (bark_epoch - audio_bark_at)
+
+
+def video_seconds(exe: str, video: Path) -> float | None:
+    out = subprocess.run([exe, "-hide_banner", "-i", str(video)],
+                         capture_output=True, text=True, timeout=60)
+    return parse_duration(out.stderr)
+
+
+def add_sound(exe: str, video: Path, audio: Path, offset: float) -> bool:
+    """Replace the video's sound with the microphone's, from `offset` in the clip.
+
+    The picture is copied as it is (no re-encoding), so this takes a second.
+    """
+    tmp = video.with_name(video.stem + ".tmp.mp4")       # not an event file name
+    cmd = [exe, "-y", "-loglevel", "error", "-i", str(video),
+           "-ss", f"{max(0.0, offset):.2f}", "-i", str(audio),
+           "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+           "-movflags", "+faststart", str(tmp)]
+    try:
+        run = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if run.returncode != 0 or not tmp.is_file() or tmp.stat().st_size == 0:
+            LOG.warning("Could not add the sound to %s: %s", video.name, run.stderr.strip()[-300:])
+            return False
+        os.replace(tmp, video)
+        return True
+    except Exception as err:  # noqa: BLE001
+        LOG.warning("Could not add the sound to %s: %s", video.name, err)
+        return False
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def wait_for_file(path: Path, seconds: float, step: float = 2.0) -> bool:
+    """True once the file exists and has stopped growing."""
+    deadline, size = time.time() + seconds, -1
+    while time.time() < deadline:
+        try:
+            now = path.stat().st_size
+        except OSError:
+            now = -1
+        if now > 0 and now == size:
+            return True
+        size = now
+        time.sleep(step)
+    return False
+
+
 # -- cameras (Home Assistant camera entities, through the Supervisor's API proxy) --------
 
 class Cameras:
@@ -404,6 +484,7 @@ class Cameras:
         self.record = max(0, int(opts.get("camera_record_seconds") or 0))
         self.cooldown = max(0, int(opts.get("camera_cooldown_seconds") or 0))
         self.keep = int(opts.get("keep_events", 100))
+        self.sound = bool(opts.get("video_with_sound", True))
         self.token = os.environ.get("SUPERVISOR_TOKEN")
         self.last = 0.0
         self.last_event = ""
@@ -467,9 +548,46 @@ class Cameras:
                        {"entity_id": cam, "duration": self.record,
                         "filename": f"/media/woofalytics/{base}.mp4"},
                        timeout=self.record + 60)
-            LOG.info("Recorded %d s from %s", self.record, cam)
         except Exception as err:  # noqa: BLE001
             LOG.warning("No recording from %s: %s", cam, err)
+            return
+        video = self.FOLDER / f"{base}.mp4"
+        # Home Assistant writes the file when the recording ends.
+        if not wait_for_file(video, self.record + 90):
+            LOG.warning("No video file from %s (does this camera stream?)", cam)
+            return
+        LOG.info("Recorded %s", video.name)
+        if self.sound:
+            self._add_sound(video, base[:15])
+
+    def _add_sound(self, video: Path, event: str) -> None:
+        """Put the event's microphone clip into the video, lined up in time."""
+        exe = ffmpeg_exe()
+        audio = self.FOLDER / f"{event}.wav"
+        if not exe:
+            LOG.warning("ffmpeg is missing: %s keeps its own sound", video.name)
+            return
+        ended = video.stat().st_mtime
+        if not wait_for_file(audio, 120):
+            LOG.info("No sound clip for %s (save_clips off?): the video keeps its own sound", event)
+            return
+        try:
+            meta = json.loads((self.FOLDER / f"{event}.json").read_text())
+            length = video_seconds(exe, video)
+            offset = sound_offset(float(meta["bark_epoch"]), float(meta["audio_bark_at"]),
+                                  ended, float(length))
+        except Exception as err:  # noqa: BLE001
+            LOG.warning("Cannot line up %s with its sound: %s", video.name, err)
+            return
+        if add_sound(exe, video, audio, offset):
+            LOG.info("Sound added to %s (video starts %.1f s into the clip)", video.name, offset)
+            try:
+                path = self.FOLDER / f"{event}.json"
+                meta = json.loads(path.read_text())
+                meta["sound_in_video"] = True
+                path.write_text(json.dumps(meta))
+            except (OSError, ValueError):
+                pass
 
 
 def real_sources() -> dict[str, int]:
@@ -538,6 +656,9 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     keep_events = int(opts.get("keep_events", 100))
     before = int(opts.get("clip_seconds_before", 15) * 100)
     after = int(opts.get("clip_seconds_after", 15) * 100)
+    if cameras.cams and cameras.record and cameras.sound and opts.get("save_clips", True):
+        # the sound clip must last as long as the videos it goes into
+        after = max(after, (cameras.record + 8) * 100)
     last_prob_pub = 0.0
     last_bark_ref = [0.0]
     wanted = str(opts.get("device") or "")

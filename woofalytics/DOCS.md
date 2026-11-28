@@ -48,8 +48,15 @@ event, so a barking fit is one event with several pictures, not ten events.
 
 The App's own page (**Open web UI**) lists the events newest first: the sound
 player beside the pictures and videos of the same moment, with the camera names.
-The sound starts 15 s *before* the bark and the videos start *at* the bark; the
-page says where in the sound the bark is.
+
+**The bark plays with the video.** With `video_with_sound` on (the default), each
+camera video gets the microphone's sound, lined up in time, so playing the video
+— on the page, in Media, or from a notification — plays the bark you heard with
+the picture you saw. The camera's own sound is replaced; the picture is not
+re-encoded. The sound clip is lengthened to cover the video. The line-up is
+estimated from when the recording ended and how long it is, so expect it to be
+right to about a second, not to the frame. The separate sound clip also stays: it
+starts 15 s *before* the bark, the videos start just after it.
 
 `keep_events` (default 100) is how many events back are kept; older events go with
 all their files. Clips are recordings of your surroundings: they stay on your
@@ -108,6 +115,7 @@ not fill the disk.
 - `keep_events`: how many bark events back to keep (default 100; 0 keeps all). A
   sound clip is about 5 MB; pictures and videos depend on your cameras.
 - `cameras`, `camera_record_seconds`, `camera_cooldown_seconds`: see Cameras.
+- `video_with_sound`: put the microphone's sound into the camera videos (default on).
 
 The bundled model was trained on the author's own recordings; how well it hears
 other dogs has to be checked on yours.

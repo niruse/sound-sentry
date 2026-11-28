@@ -1,5 +1,5 @@
 name: Woofalytics
-version: "0.5.1"
+version: "0.6.0"
 slug: woofalytics
 description: >-
   Dog-bark detection from any USB microphone (plus direction with a 2-microphone
@@ -41,6 +41,7 @@ options:
   cameras: []
   camera_record_seconds: 0
   camera_cooldown_seconds: 30
+  video_with_sound: true
 schema:
   device: str?
   threshold: float(0.05,0.99)
@@ -57,3 +58,4 @@ schema:
     - str
   camera_record_seconds: int(0,120)
   camera_cooldown_seconds: int(0,3600)
+  video_with_sound: bool

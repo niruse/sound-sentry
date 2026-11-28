@@ -10,6 +10,9 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
         torch==2.2.2 torchaudio==2.2.2 \
     && pip install --no-cache-dir "numpy<2" pyaudio==0.2.14 pyargus==1.1.post1 matplotlib "paho-mqtt>=2,<3"
 
+# A static ffmpeg (no system packages): puts the microphone's sound into the videos.
+RUN pip install --no-cache-dir "imageio-ffmpeg>=0.5,<0.7"
+
 COPY rootfs /
 ENV PYTHONUNBUFFERED=1 MPLBACKEND=Agg
 WORKDIR /opt/woofalytics
