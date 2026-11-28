@@ -451,6 +451,24 @@ assert sorted(f.name for f in new.iterdir()) == ["20260301-100000.json", "202603
                                                    "20260301-100000_gate_cam_100001.jpg"]
 assert (new / "20260301-100000.json").read_bytes() == b"kept" and old.is_dir()   # notes.txt is not ours
 assert sentry.move_old_events(pathlib.Path("/no/such/place"), new) == 0
+# -- the catalog's names in other languages line up with the catalog
+import zipfile as zip_mod  # noqa: E402
+
+models = pathlib.Path(sys.argv[1]) / "models"
+with zip_mod.ZipFile(models / "yamnet.tflite") as packed:
+    real_catalog = packed.read(packed.namelist()[0]).decode().splitlines()
+translated = sentry.catalog_names(models, real_catalog)
+assert set(translated) == {"he", "ru"} and all(len(v) == 521 for v in translated.values())
+at = real_catalog.index
+assert translated["he"][at("Dog")] == "כלב" and translated["ru"][at("Dog")] == "Собака"
+assert translated["he"][at("Doorbell")] == "פעמון דלת" and translated["ru"][at("Field recording")] == "Полевая запись"
+assert translated["he"][at("Baby cry, infant cry")] == "בכי תינוק" and translated["he"][at("Shofar")] == "שופר"
+short = pathlib.Path(tempfile.mkdtemp())
+(short / "names_xx.txt").write_text("one\ntwo\n", encoding="utf-8")       # not one per sound: left out
+(short / "names_yy.txt").write_text("a\n\nc\n", encoding="utf-8")        # an empty name: left out
+(short / "names_zz.txt").write_text("a\nb\nc\n", encoding="utf-8")
+assert sentry.catalog_names(short, ["x", "y", "z"]) == {"zz": ["a", "b", "c"]}
+assert sentry.catalog_names(short, []) == {}
 print("labels ok")
 
 # -- Range header
@@ -620,6 +638,10 @@ assert post("/api/label", {"label": "bark"})[0] == 400
 assert post("/api/events", {"id": "20260101-110000", "label": "bark"})[0] == 404
 # sounds: the list, a sound from the catalog, one of your own, and using it as a label
 listed = json.loads(get("/api/sounds")[2])
+assert listed["names"] == {}
+st_q, quiet_add = post("/api/sounds", {"action": "add", "name": "Glass", "classes": ["Glass"], "enabled": False})
+assert st_q == 200 and quiet_add["sound"]["enabled"] is False and quiet_add["sound"]["source"] == "general"
+assert post("/api/sounds", {"action": "remove", "id": "glass"})[0] == 200
 assert listed["training"] == {} and post("/api/train", {}) == (200, {"ok": False})   # no trainer here
 assert [x["id"] for x in listed["sounds"]] == ["bark", "baby_cry"] and listed["labels"][-1] == "other"
 assert listed["catalog"] == CATALOG

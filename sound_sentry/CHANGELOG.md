@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0
+- **The 521 sounds of the general model have Hebrew and Russian names.** The list for
+  adding a sound, the sounds' descriptions and the second opinion on each event are shown
+  in the page's language; searching finds a sound by either name.
+- **Label an event with any sound.** Next to the label buttons, **Another sound…** opens
+  the same searchable list (or takes a name you type). A sound that is not in your list
+  yet is added - switched off, so nothing new is listened for - and the event gets its
+  label.
+
 ## 0.14.2
 - **Clips can be heard.** The page plays each sound clip as loud as it can be without
   distortion (up to 32 dB louder), so a quiet microphone's clips are audible on a phone.

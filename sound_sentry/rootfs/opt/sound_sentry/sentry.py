@@ -516,6 +516,26 @@ LAST_BARK = [0.0]            # when the last bark was, whichever microphone hear
 TRAINER: Trainer | None = None   # the learned sounds' heads (set in main)
 
 
+def catalog_names(folder: Path, catalog: list[str]) -> dict[str, list[str]]:
+    """The catalog's names in other languages: {language: names, in the catalog's order}.
+
+    A file that does not have exactly one name for every catalog sound is left out,
+    so a name can never land on the wrong sound.
+    """
+    out: dict[str, list[str]] = {}
+    for path in sorted(folder.glob("names_*.txt")):
+        try:
+            names = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+        except OSError:
+            continue
+        if catalog and len(names) == len(catalog) and all(names):
+            out[path.stem[len("names_"):]] = names
+    return out
+
+
+NAMES: dict[str, list[str]] = {}     # set in main
+
+
 def learned_now() -> set[str]:
     """The sounds of your own that have been learned well enough to listen for."""
     return TRAINER.ready() if TRAINER is not None else set()
@@ -1375,7 +1395,7 @@ class Page(BaseHTTPRequestHandler):
         elif path.endswith("/api/sounds") or path == "/api/sounds":
             cams = self.cameras
             self._json(200, {"sounds": SOUNDS.all(), "labels": SOUNDS.labels(), "other": OTHER,
-                             "catalog": SOUNDS.catalog,
+                             "catalog": SOUNDS.catalog, "names": NAMES,
                              "training": TRAINER.status() if TRAINER is not None else {},
                              "cameras": cams.available() if cams is not None else [],
                              "default_cameras": cams.cams if cams is not None else [],
@@ -1448,6 +1468,9 @@ class Page(BaseHTTPRequestHandler):
         if action == "add" and isinstance(body.get("name"), str):
             classes = body.get("classes") if isinstance(body.get("classes"), list) else []
             sound, why = SOUNDS.add(body["name"], classes)
+            if sound is not None and body.get("enabled") is False and sound.get("enabled"):
+                # added only to label an event with: not listened for until switched on
+                sound, why = SOUNDS.update(sound["id"], {"enabled": False})
         elif action == "update" and isinstance(body.get("id"), str):
             sound, why = SOUNDS.update(body["id"], body)
         elif action == "remove" and isinstance(body.get("id"), str):
@@ -1673,6 +1696,8 @@ def main() -> None:
     except Exception as err:  # noqa: BLE001 - without it sounds are your own only
         LOG.warning("No sound catalog: %s", err)
     SOUNDS = Sounds(Path("/data/sounds.json"), catalog)
+    global NAMES  # noqa: PLW0603
+    NAMES = catalog_names(HERE / "models", catalog)
     LOG.info("Sounds: %s", [f"{s['id']} ({s['source']}{'' if s['enabled'] else ', off'})"
                             for s in SOUNDS.all()])
     moved = move_old_events(OLD_EVENTS, EVENTS)
