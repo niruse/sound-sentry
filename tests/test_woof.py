@@ -1,0 +1,168 @@
+"""Checks that need no microphone, model or Home Assistant.
+
+Run:  python tests/test_woof.py woofalytics/rootfs/opt/woofalytics
+"""
+import os
+import pathlib
+import sys
+import tempfile
+import threading
+import time
+import types
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+for m in ("numpy", "torch", "torchaudio", "torchaudio.transforms"):
+    sys.modules.setdefault(m, types.ModuleType(m))
+sys.path.insert(0, sys.argv[1])
+os.environ["SUPERVISOR_TOKEN"] = "test-token"
+import woof  # noqa: E402
+
+# -- microphones
+out = ("0\tauto_null.monitor\tmodule-null-sink.c\ts16le 2ch 44100Hz\tSUSPENDED\n"
+       "1\talsa_output.x.monitor\tm\ts16le 2ch 48000Hz\tIDLE\n"
+       "2\talsa_input.usb-Andrea-00.analog-stereo\tmodule-alsa-card.c\ts16le 2ch 44100Hz\tRUNNING\n"
+       "3\talsa_input.usb-Generic_Mic.mono-fallback\tm\ts16le 1ch 48000Hz\tIDLE\n")
+m = woof.parse_sources(out)
+assert m == {"alsa_input.usb-Andrea-00.analog-stereo": 2,
+             "alsa_input.usb-Generic_Mic.mono-fallback": 1}, m
+assert woof.pick_source(m, "").startswith("alsa_input.usb-Andrea")
+assert woof.pick_source(m, "generic").endswith("mono-fallback")
+assert woof.pick_source(m, "nothing").startswith("alsa_input.usb-Andrea")
+assert woof.pick_source({}, "x") is None and woof.parse_sources("") == {}
+print("microphones ok")
+
+# -- detection settings
+d = woof.detection_settings({})
+assert d == {"threshold": 0.88, "confirm_windows": 5, "confirm_hits": 3, "barking_seconds": 10,
+             "min_seconds_between_events": 1, "max_events_per_minute": 4}, d
+d = woof.detection_settings({"threshold": "0.7", "confirm_hits": 9, "confirm_windows": 4,
+                             "barking_seconds": 0, "max_events_per_minute": "x"})
+assert d["threshold"] == 0.7 and d["confirm_hits"] == 4 and d["confirm_windows"] == 4
+assert d["barking_seconds"] == 1 and d["max_events_per_minute"] == 4
+print("settings ok")
+
+# -- events: names, grouping, metadata, pruning
+folder = pathlib.Path(tempfile.mkdtemp())
+for ev in ("20260101-100000", "20260101-110000", "20260102-090000"):
+    (folder / f"{ev}.wav").write_bytes(b"RIFF" + b"0" * 96)
+(folder / "20260101-110000_yard_cam_3_110001.jpg").write_bytes(b"jpg")
+(folder / "20260101-110000_gate_cam_110001.jpg").write_bytes(b"jpg")
+(folder / "20260101-110000_yard_cam_3_110020.jpg").write_bytes(b"jpg")
+(folder / "20260101-110000_yard_cam_3_110001.mp4").write_bytes(b"0123456789")
+(folder / "notes.txt").write_text("not an event")
+(folder / "20260101-110000_../evil_110001.jpg".replace("/", "_")).write_bytes(b"x")
+meta = woof.note_event(folder, "20260101-110000", 0.9, 90, 15.0)
+assert meta == {"barks": 1, "probability": 0.9, "direction": 90, "audio_bark_at": 15.0}, meta
+meta = woof.note_event(folder, "20260101-110000", 0.95, 80)
+meta = woof.note_event(folder, "20260101-110000", 0.89, 10)
+assert meta["barks"] == 3 and meta["probability"] == 0.95 and meta["direction"] == 80
+assert meta["audio_bark_at"] == 15.0
+evs = woof.list_events(folder)
+assert [e["id"] for e in evs] == ["20260102-090000", "20260101-110000", "20260101-100000"]
+mid = evs[1]
+assert mid["audio"] == "20260101-110000.wav" and mid["barks"] == 3 and mid["direction"] == 80
+assert [(p["camera"], p["at"]) for p in mid["pictures"]] == [
+    ("yard_cam_3", "110001"), ("yard_cam_3", "110020"), ("gate_cam", "110001")], mid["pictures"]
+assert [v["file"] for v in mid["videos"]] == ["20260101-110000_yard_cam_3_110001.mp4"]
+assert evs[0]["pictures"] == [] and evs[0]["probability"] is None
+assert not woof.EVENT_RE.match("../etc/passwd") and not woof.EVENT_RE.match("20260101-110000_a/b_110001.jpg")
+assert woof.prune_events(folder, 0) == 0
+assert woof.prune_events(folder, 2) == 1
+left = sorted(f.name for f in folder.iterdir())
+assert "20260101-100000.wav" not in left and "notes.txt" in left
+assert "20260101-110000_gate_cam_110001.jpg" in left and "20260102-090000.wav" in left
+assert woof.list_events(pathlib.Path("/no/such/folder")) == []
+print("events ok")
+
+# -- Range header
+assert woof.parse_range(None, 10) == (0, 9, False)
+assert woof.parse_range("bytes=2-5", 10) == (2, 5, True)
+assert woof.parse_range("bytes=4-", 10) == (4, 9, True)
+assert woof.parse_range("bytes=-3", 10) == (7, 9, True)
+assert woof.parse_range("bytes=0-999", 10) == (0, 9, True)
+assert woof.parse_range("bytes=20-30", 10) is None
+assert woof.parse_range("bytes=x-y", 10) is None
+print("range ok")
+
+
+# -- cameras: files carry the event's name
+class FakeMqtt:
+    def __init__(self):
+        self.raw = []
+
+    def publish_raw(self, topic, payload):
+        self.raw.append((topic, payload))
+
+
+mq = FakeMqtt()
+c = woof.Cameras({"cameras": ["camera.Front_Gate", " camera.yard ", "camera.front_gate",
+                              "light.x", "", "camera.bad-name"],
+                  "camera_record_seconds": 10, "camera_cooldown_seconds": 30, "keep_events": 50}, mq)
+assert c.cams == ["camera.front_gate", "camera.yard"], c.cams
+calls = []
+
+
+def fake(path, body=None, timeout=20):
+    calls.append((path, body))
+    if path == "camera_proxy/camera.yard":
+        raise OSError("camera offline")
+    return b"\xff\xd8jpeg"
+
+
+c._call = fake
+c.FOLDER = pathlib.Path(tempfile.mkdtemp())
+c.capture("20260101-000000_{cam}_000005")
+time.sleep(0.3)
+files = sorted(f.name for f in c.FOLDER.iterdir())
+assert files == ["20260101-000000_front_gate_000005.jpg"], files
+assert all(woof.EVENT_RE.match(f) for f in files)
+assert mq.raw == [("picture", b"\xff\xd8jpeg")], mq.raw
+rec = [b for p, b in calls if p == "services/camera/record"]
+assert len(rec) == 2 and rec[0]["duration"] == 10
+assert rec[0]["filename"] == "/media/woofalytics/20260101-000000_front_gate_000005.mp4", rec
+got = []
+c.capture = got.append
+assert c.on_bark("20260101-000000", now=1000.0) is True
+assert c.on_bark("20260101-000000", now=1010.0) is False
+assert c.on_bark("20260101-000000", now=1031.0) is True
+assert c.on_bark("20260101-000040", now=1032.0) is True   # a new event: always
+time.sleep(0.2)
+assert len(got) == 3 and got[0].startswith("20260101-000000_{cam}_"), got
+assert woof.Cameras({}, mq).on_bark("20260101-000000") is False
+print("cameras ok")
+
+# -- the web page: events list and files, over real HTTP
+woof.EVENTS = folder
+srv = ThreadingHTTPServer(("127.0.0.1", 0), woof.Page)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def get(path, headers=None):
+    req = urllib.request.Request(base + path, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, {k.title(): v for k, v in r.headers.items()}, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, {k.title(): v for k, v in e.headers.items()}, e.read()
+
+
+import json  # noqa: E402
+st, hd, body = get("/api/events")
+assert st == 200 and [e["id"] for e in json.loads(body)] == ["20260102-090000", "20260101-110000"]
+st, hd, body = get("/media/20260101-110000_yard_cam_3_110001.mp4")
+assert st == 200 and body == b"0123456789" and hd["Content-Type"] == "video/mp4"
+st, hd, body = get("/media/20260101-110000_yard_cam_3_110001.mp4", {"Range": "bytes=2-5"})
+assert st == 206 and body == b"2345" and hd["Content-Range"] == "bytes 2-5/10", (st, hd, body)
+st, hd, body = get("/media/20260101-110000_yard_cam_3_110001.mp4", {"Range": "bytes=50-60"})
+assert st == 416
+assert get("/media/notes.txt")[0] == 404
+assert get("/media/..%2F..%2Fetc%2Fpasswd")[0] == 404
+assert get("/media/20260101-999999.wav")[0] == 404
+st, hd, body = get("/")
+assert st == 200 and b"Bark events" in body
+st, hd, body = get("/api/bark")
+assert st == 200 and "threshold" in json.loads(body)
+srv.shutdown()
+print("web ok")

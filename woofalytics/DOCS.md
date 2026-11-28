@@ -93,7 +93,9 @@ List Home Assistant camera entities in `cameras` (for example `camera.front_gate
 pictures are saved with the bark's event (see above). The first camera's picture is also the **Last bark picture**
 entity, ready for a dashboard or a notification. Set `camera_record_seconds` to
 also record a video from each camera (the camera must support streaming).
-`camera_cooldown_seconds` (default 30) stops a barking fit from filling the disk.
+Every event is captured at its first bark; `camera_cooldown_seconds` (default 30)
+only limits further captures while the same event goes on, so a barking fit does
+not fill the disk.
 
 ## Options
 - `device`: part of the microphone's name to use. Empty (default): the first

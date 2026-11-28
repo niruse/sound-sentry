@@ -406,6 +406,7 @@ class Cameras:
         self.keep = int(opts.get("keep_events", 100))
         self.token = os.environ.get("SUPERVISOR_TOKEN")
         self.last = 0.0
+        self.last_event = ""
         if self.cams:
             LOG.info("Cameras at each bark: %s%s", self.cams,
                      f", recording {self.record} s" if self.record else "")
@@ -421,11 +422,17 @@ class Cameras:
             return r.read()
 
     def on_bark(self, event: str, now: float | None = None) -> bool:
-        """Start a capture for this event unless one ran within the cooldown."""
+        """Start a capture for this event.
+
+        The first bark of an event is always captured, so every event has its
+        pictures; the cooldown only limits further captures inside one event.
+        """
         now = time.time() if now is None else now
-        if not self.cams or not self.token or now - self.last < self.cooldown:
+        if not self.cams or not self.token:
             return False
-        self.last = now
+        if event == self.last_event and now - self.last < self.cooldown:
+            return False
+        self.last, self.last_event = now, event
         stamp = f"{event}_{{cam}}_{dt.datetime.now():%H%M%S}"
         threading.Thread(target=self.capture, args=(stamp,), daemon=True).start()
         return True
@@ -497,8 +504,27 @@ def find_device(pa, wanted: str) -> tuple[int | None, str]:
     return (inputs[0][0], inputs[0][1]) if inputs else (None, "")
 
 
+def quiet_alsa() -> None:
+    """Stop ALSA's library from printing dozens of harmless lines per device scan.
+
+    PortAudio probes every ALSA device name; through Home Assistant's audio service
+    most do not exist, and each miss is printed to the log. The handler must stay
+    referenced for the life of the process.
+    """
+    try:
+        import ctypes
+        handler_type = ctypes.CFUNCTYPE(None, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p,
+                                        ctypes.c_int, ctypes.c_char_p)
+        quiet_alsa.handler = handler_type(lambda *args: None)
+        ctypes.cdll.LoadLibrary("libasound.so.2").snd_lib_error_set_handler(quiet_alsa.handler)
+    except Exception:  # noqa: BLE001 - only cosmetics
+        pass
+
+
 def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     import pyaudio
+
+    quiet_alsa()
 
     cameras = Cameras(opts, mqtt)
     cfg = detection_settings(opts)

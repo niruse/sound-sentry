@@ -50,4 +50,6 @@ configuration:
     description: Also record a video of this length from each camera, starting at the bark. 0 = pictures only.
   camera_cooldown_seconds:
     name: Seconds between camera captures
-    description: A bark within this time of the last capture takes no new pictures.
+    description: >-
+      Every bark event gets pictures at its first bark. Further barks in the same
+      event take new pictures only after this many seconds.

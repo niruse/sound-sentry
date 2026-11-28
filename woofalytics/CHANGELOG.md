@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+- Every bark event gets its camera pictures: the cooldown now only limits repeated
+  captures inside one event (an event 20 s after another had sound but no pictures).
+- The log no longer fills with ALSA device-probe lines at every start.
+
 ## 0.5.0
 - Bark events: the sound clip, the camera pictures and the videos of one bark are
   saved together under the bark's time, in the media folder `woofalytics`.
