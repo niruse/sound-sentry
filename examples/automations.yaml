@@ -1,0 +1,83 @@
+# Woofalytics — example automations. Paste the ones you want into automations.yaml
+# (or build them in the UI) and replace the notify service, light and times with yours.
+
+# 1. A phone notification per bark, with the picture the first camera took.
+#    The App saves the picture before the entity changes, so trigger on the picture.
+- alias: "Woofalytics: notify with the bark picture"
+  triggers:
+    - trigger: state
+      entity_id: image.woofalytics_last_bark_picture
+  conditions:
+    - "{{ trigger.from_state is not none and trigger.from_state.state not in ['unknown', 'unavailable'] }}"
+  actions:
+    - action: notify.mobile_app_your_phone
+      data:
+        title: "Dog barking"
+        message: >-
+          {{ ((state_attr('event.woofalytics_bark', 'probability') or 0) * 100) | round | int }}% sure,
+          direction {{ state_attr('event.woofalytics_bark', 'direction') }}°
+        data:
+          image: "/api/image_proxy/image.woofalytics_last_bark_picture"
+          clickAction: "/app/YOUR_APP_SLUG"
+
+# 2. Light up the yard when the dog barks at night; off again 5 minutes after it stops.
+- alias: "Woofalytics: yard light on a night bark"
+  mode: restart
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.woofalytics_barking
+      to: "on"
+  conditions:
+    - condition: sun
+      after: sunset
+      before: sunrise
+  actions:
+    - action: light.turn_on
+      target:
+        entity_id: light.yard
+    - wait_for_trigger:
+        - trigger: state
+          entity_id: binary_sensor.woofalytics_barking
+          to: "off"
+          for: "00:05:00"
+    - action: light.turn_off
+      target:
+        entity_id: light.yard
+
+# 3. Tell someone only when it goes on: 5 bark events inside 10 minutes.
+- alias: "Woofalytics: a lot of barking"
+  triggers:
+    - trigger: state
+      entity_id: event.woofalytics_bark
+  actions:
+    - action: counter.increment
+      target:
+        entity_id: counter.barks_recent      # a Counter helper you create
+    - if:
+        - "{{ states('counter.barks_recent') | int >= 5 }}"
+      then:
+        - action: notify.mobile_app_your_phone
+          data:
+            title: "The dog has been barking for a while"
+            message: "5 bark events in the last 10 minutes."
+        - action: counter.reset
+          target:
+            entity_id: counter.barks_recent
+    - delay: "00:10:00"
+    - action: counter.reset
+      target:
+        entity_id: counter.barks_recent
+  mode: restart
+
+# 4. The microphone was unplugged.
+- alias: "Woofalytics: microphone disconnected"
+  triggers:
+    - trigger: state
+      entity_id: sensor.woofalytics_microphone
+      to: "not connected"
+      for: "00:05:00"
+  actions:
+    - action: notify.mobile_app_your_phone
+      data:
+        title: "Woofalytics"
+        message: "The microphone has been disconnected for 5 minutes."

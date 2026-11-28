@@ -1,0 +1,95 @@
+# Woofalytics — example dashboard (built-in cards only, nothing to install).
+#
+# 1. Settings → Dashboards → Add dashboard → New dashboard from scratch.
+# 2. Open it, ✎ → ⋮ → Raw configuration editor, paste this file.
+#
+# The entity ids below are the ones the App creates. The "All bark events" button opens the
+# App's own page; its address is /app/<the App's slug>. Installed from this repository the
+# slug looks like `1a2b3c4d_woofalytics` — copy it from the address bar when you open the App
+# (Settings → Apps → Woofalytics → Open web UI) and replace YOUR_APP_SLUG.
+
+views:
+  - title: Barks
+    path: barks
+    icon: mdi:dog
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: markdown
+            content: >-
+              {% set mic = states('sensor.woofalytics_microphone') %}
+              {% set ev = states('event.woofalytics_bark') %}
+              ## {{ 'Microphone not connected' if mic in ['not connected', 'unavailable', 'unknown']
+                    else ('Barking now' if is_state('binary_sensor.woofalytics_barking', 'on') else 'Quiet') }}
+
+              {% if ev in ['unknown', 'unavailable'] %}No bark detected yet.{% else %}Last bark
+              **{{ relative_time(as_datetime(ev)) }} ago** ·
+              {{ ((state_attr('event.woofalytics_bark', 'probability') or 0) * 100) | round | int }}% sure ·
+              direction {{ state_attr('event.woofalytics_bark', 'direction') }}°{% endif %}
+          - type: gauge
+            entity: sensor.woofalytics_bark_probability
+            name: Bark probability (latest peak)
+            min: 0
+            max: 100
+            needle: true
+            severity:
+              green: 0
+              yellow: 60
+              red: 88
+          - type: tile
+            entity: binary_sensor.woofalytics_barking
+            name: Barking
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.woofalytics_bark_direction
+            name: Direction
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.woofalytics_microphone
+            name: Microphone
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: sensor.woofalytics_self_test
+            name: Self-test
+            grid_options:
+              columns: 12
+          - type: picture-entity
+            entity: image.woofalytics_last_bark_picture
+            name: Picture from the last bark
+            show_state: false
+          - type: button
+            name: All bark events — sound, pictures and videos
+            icon: mdi:image-multiple
+            show_state: false
+            tap_action:
+              action: navigate
+              navigation_path: /app/YOUR_APP_SLUG
+      - type: grid
+        cards:
+          - type: heading
+            heading: History
+            icon: mdi:chart-line
+          - type: history-graph
+            title: Probability — last 6 hours
+            hours_to_show: 6
+            entities:
+              - entity: sensor.woofalytics_bark_probability
+                name: Probability
+          - type: history-graph
+            title: Barking — last 24 hours
+            hours_to_show: 24
+            entities:
+              - entity: binary_sensor.woofalytics_barking
+                name: Barking
+          - type: logbook
+            title: Bark log — 48 hours
+            hours_to_show: 48
+            target:
+              entity_id:
+                - event.woofalytics_bark
+                - sensor.woofalytics_microphone

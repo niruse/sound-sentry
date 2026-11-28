@@ -18,6 +18,33 @@ each bark, and its page shows each bark's sound next to what the cameras saw. Th
 processed on your machine; nothing is sent anywhere. See [the App's docs](woofalytics/DOCS.md)
 for the entities and options.
 
+## Dashboard and automations
+
+[`examples/dashboard.yaml`](examples/dashboard.yaml) is a ready dashboard made of built-in cards
+only: the state and the last bark, the probability gauge, direction, microphone and self-test,
+the picture from the last bark, history graphs and a bark log.
+
+1. **Settings → Dashboards → Add dashboard → New dashboard from scratch.**
+2. Open it, **✎ → ⋮ → Raw configuration editor**, paste the file.
+3. Replace `YOUR_APP_SLUG` as the top of the file explains (it links to the App's events page).
+
+![Dashboard](examples/images/dashboard-barks.png)
+
+The App's own page (**Open web UI**) lists every bark event: the microphone's sound beside the
+pictures and videos the cameras took at that moment. Videos carry the microphone's sound, so
+playing one plays the bark.
+
+![Bark events](examples/images/events-page.png)
+
+[`examples/automations.yaml`](examples/automations.yaml) has four automations to copy: a phone
+notification with the bark's picture, the yard light on a night bark, a warning after a lot of
+barking, and one for an unplugged microphone.
+
+> The pictures above are rendered by
+> [`examples/render_screenshots.py`](examples/render_screenshots.py) from the dashboard file and
+> the App's real page, with invented readings and drawn camera pictures — no real home, camera
+> or account data.
+
 ## How it decides, in short
 Sound is scored in 80 ms windows; a bark is confirmed when 3 of the last 5 windows
 pass the threshold (0.88), then rate-limited to 4 events a minute. Every one of
