@@ -1,9 +1,9 @@
 name: Woofalytics
-version: "0.1.1"
+version: "0.2.0"
 slug: woofalytics
 description: >-
-  Dog-bark detection (and direction) from a USB microphone array, published to
-  Home Assistant over MQTT. After github.com/mdoulaty/woofalytics.
+  Dog-bark detection from any USB microphone (plus direction with a 2-microphone
+  array), published to Home Assistant over MQTT. After github.com/mdoulaty/woofalytics.
 url: https://github.com/mdoulaty/woofalytics
 arch:
   - aarch64
@@ -13,8 +13,10 @@ boot: auto
 init: false
 # The USB mic is owned by the Supervisor's audio service; the App records through it.
 audio: true
+# "want", not "need": without a broker the App still runs (web page, clips, log);
+# the Home Assistant entities appear once an MQTT broker exists.
 services:
-  - mqtt:need
+  - mqtt:want
 ingress: true
 ingress_port: 8000
 panel_title: Woofalytics
@@ -22,14 +24,16 @@ panel_icon: mdi:dog
 map:
   - share:rw
 options:
-  device: Andrea
+  device: ""
   threshold: 0.88
   save_clips: true
   clip_seconds_before: 15
   clip_seconds_after: 15
+  max_clips: 200
 schema:
   device: str?
   threshold: float(0.5,0.99)
   save_clips: bool
   clip_seconds_before: int(0,60)
   clip_seconds_after: int(0,60)
+  max_clips: int(0,100000)

@@ -1,7 +1,9 @@
 # Woofalytics for Home Assistant
 
-A Home Assistant App (add-on) that listens to a USB microphone and tells Home
-Assistant when a dog barks, and from which direction. It packages
+A Home Assistant App (add-on) that listens to a microphone and tells Home
+Assistant when a dog barks — and, with a 2-microphone array, from which direction.
+Works with any microphone Home Assistant's audio service sees, on 64-bit machines
+(Raspberry Pi 4/5, Home Assistant Green/Yellow, Intel/AMD). It packages
 [Woofalytics](https://github.com/mdoulaty/woofalytics) by @mdoulaty (MIT): the
 model and the detection logic are his; this repository adds the App, MQTT
 entities, a start-up self-test and an ingress page.
@@ -11,7 +13,8 @@ entities, a start-up self-test and an ingress page.
    `https://github.com/niruse/woofalytics-addon`.
 2. Install **Woofalytics**, plug in the microphone, start it.
 
-Needs an MQTT broker (the Mosquitto App). See [the App's docs](woofalytics/DOCS.md)
+The entities need an MQTT broker (for example the Mosquitto App). Audio is
+processed on your machine; nothing is sent anywhere. See [the App's docs](woofalytics/DOCS.md)
 for the entities and options.
 
 ## License

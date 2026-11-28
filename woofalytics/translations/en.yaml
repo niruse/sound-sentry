@@ -1,0 +1,23 @@
+configuration:
+  device:
+    name: Microphone
+    description: >-
+      Part of the microphone's name, as the log shows it. Leave empty to use the
+      first microphone found.
+  threshold:
+    name: Threshold
+    description: >-
+      Bark probability (0.5-0.99) a moment of sound needs to count. Lower it if
+      barks are missed, raise it on false alarms.
+  save_clips:
+    name: Save clips
+    description: Save a recording around each bark to /share/woofalytics.
+  clip_seconds_before:
+    name: Seconds before the bark
+    description: How much sound before the bark each clip holds.
+  clip_seconds_after:
+    name: Seconds after the bark
+    description: How much sound after the bark each clip holds.
+  max_clips:
+    name: Clips to keep
+    description: Older clips are removed. 0 keeps everything.

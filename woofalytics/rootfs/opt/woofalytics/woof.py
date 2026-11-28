@@ -6,9 +6,10 @@ LICENSE). The model, the 80 ms feature window (8 x 10 ms blocks -> 16 kHz ->
 80 log-mel bins x 6 frames = 480 features), the 0.88 threshold, the "3 of the last
 5 windows" confirmation and the rate limit are his. What changed for Home Assistant:
 
-  - any input device (the Andrea array by name when present, else the default
-    input -- Home Assistant's audio service), and no microphone is not a crash:
-    it waits and retries, and says so;
+  - any microphone Home Assistant's audio service has (the first real one, or
+    the one named in the `device` option); a mono microphone detects barks just
+    the same and simply reports no direction. No microphone is not a crash: it
+    waits and retries, and says so;
   - MQTT discovery instead of IFTTT: a "barking" sensor, the bark probability,
     the direction, the microphone in use, and a "bark" event to automate on;
   - the web page works behind ingress (relative URLs), clips go to
@@ -48,8 +49,8 @@ MODEL_FS = 16_000
 
 
 def load_options() -> dict:
-    opts = {"device": "Andrea", "threshold": 0.88, "save_clips": True,
-            "clip_seconds_before": 15, "clip_seconds_after": 15}
+    opts = {"device": "", "threshold": 0.88, "save_clips": True,
+            "clip_seconds_before": 15, "clip_seconds_after": 15, "max_clips": 200}
     try:
         opts.update(json.loads(Path("/data/options.json").read_text()))
     except (OSError, ValueError):
@@ -224,22 +225,64 @@ STATE = State()
 
 # -- capture ----------------------------------------------------------------------------------
 
-def real_sources() -> list[str]:
-    """Microphones the Supervisor's audio service really has.
+def parse_sources(pactl_out: str) -> dict[str, int]:
+    """`pactl list short sources` -> {microphone name: channels}.
+
+    Columns are tab-separated: index, name, module, sample spec ("s16le 2ch
+    44100Hz"), state. Monitors (of outputs) and the null sink are not microphones.
+    """
+    found: dict[str, int] = {}
+    for line in pactl_out.splitlines():
+        cols = line.split("	")
+        if len(cols) < 2:
+            continue
+        name = cols[1]
+        if name.endswith(".monitor") or "auto_null" in name:
+            continue
+        channels = 1
+        for word in (cols[3].split() if len(cols) > 3 else []):
+            if word.endswith("ch") and word[:-2].isdigit():
+                channels = int(word[:-2])
+        found[name] = channels
+    return found
+
+
+def pick_source(mics: dict[str, int], wanted: str) -> str | None:
+    """The microphone named in the `device` option, else the first real one."""
+    if wanted:
+        for name in mics:
+            if wanted.lower() in name.lower():
+                return name
+    return next(iter(mics), None)
+
+
+def prune_clips(folder: Path, keep: int) -> int:
+    """Keep the newest `keep` clips (0 = keep everything); returns how many went."""
+    if keep <= 0:
+        return 0
+    old = sorted(folder.glob("*.wav"), key=lambda f: f.stat().st_mtime, reverse=True)[keep:]
+    for f in old:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    return len(old)
+
+
+def real_sources() -> dict[str, int]:
+    """Microphones the Supervisor's audio service really has, with their channels.
 
     Through PulseAudio the App can always "open" the default input -- with no
     microphone that is a dummy source that records silence, and the first build
-    said "Listening on pulse" with nothing plugged in. Monitors (of outputs) and
-    the null sink are not microphones.
+    said "Listening on pulse" with nothing plugged in.
     """
     import subprocess
     try:
         out = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True,
                              text=True, timeout=10).stdout
     except Exception:  # noqa: BLE001
-        return []
-    names = [line.split("	")[1] for line in out.splitlines() if "	" in line]
-    return [n for n in names if not n.endswith(".monitor") and "auto_null" not in n]
+        return {}
+    return parse_sources(out)
 
 
 def find_device(pa, wanted: str) -> tuple[int | None, str]:
@@ -272,12 +315,15 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     wanted = str(opts.get("device") or "")
     while True:
         mics = real_sources()
-        source = next((m for m in mics if wanted and wanted.lower() in m.lower()),
-                      mics[0] if mics else None)
+        source = pick_source(mics, wanted)
+        if mics:
+            LOG.info("Microphones: %s", [f"{n} ({c} ch)" for n, c in mics.items()])
+            if wanted and source and wanted.lower() not in source.lower():
+                LOG.warning("No microphone matches device '%s'; using %s", wanted, source)
         if source is None:
             STATE.set("microphone", "not connected")
             mqtt.publish("microphone", "not connected")
-            LOG.warning("No microphone on the audio service - plug in the USB array; "
+            LOG.warning("No microphone on the audio service - plug one in; "
                         "checking again in 30 s")
             time.sleep(30)
             continue
@@ -287,7 +333,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
         if idx is None:
             STATE.set("microphone", "not connected")
             mqtt.publish("microphone", "not connected")
-            LOG.warning("No microphone found - plug in the USB array; retrying in 30 s")
+            LOG.warning("No microphone found - plug one in; retrying in 30 s")
             pa.terminate()
             time.sleep(30)
             continue
@@ -301,7 +347,12 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
             continue
         STATE.set("microphone", source)
         mqtt.publish("microphone", source)
-        LOG.info("Listening on %s (via %s)", source, name)
+        has_direction = mics.get(source, 1) >= 2
+        LOG.info("Listening on %s (via %s), %s", source, name,
+                 "with direction" if has_direction else
+                 "one channel: barks are detected, direction is not available")
+        if not has_direction:
+            mqtt.publish("direction", "None")   # HA: unknown
         checked = time.time()
         history: list[bytes] = []
         block: list[bytes] = []
@@ -334,7 +385,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                     last_prob_pub = now
                 recent = (recent + [1 if p >= threshold else 0])[-5:]
                 if sum(recent) >= 3 and ef.fire():          # the original's confirmation
-                    doa = det.direction(stereo)
+                    doa = det.direction(stereo) if has_direction else None
                     LOG.info("BARK p=%.2f direction=%s", p, doa)
                     mqtt.publish("barking", "ON")
                     STATE.set("barking", "ON")
@@ -363,6 +414,9 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                         wf.setframerate(FS)
                         wf.writeframes(b"".join(history))
                     LOG.info("Saved %s", path)
+                    gone = prune_clips(clips, int(opts.get("max_clips", 200)))
+                    if gone:
+                        LOG.info("Removed %d old clip(s) (max_clips)", gone)
                     saving_until = None
         except Exception as err:  # noqa: BLE001 - unplugged mid-run: start over
             LOG.warning("Microphone lost (%s); looking again in 10 s", err)
