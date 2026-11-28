@@ -42,8 +42,17 @@ From the original project's README, by @mdoulaty
 > The reason for using this microphone array is that it doesn't require any driver
 > installation on the Raspberry Pi 4 (I used 64-bit version of the Raspberry Pi OS).
 
-The photo is the manufacturer's, shown the way the original README shows it: the array
-itself (two microphones in one bar) and the USB sound adapter it plugs into.
+The photo is the manufacturer's, linked from their site the way the original README
+does: the array itself (two microphones in one bar) and the USB sound adapter it plugs
+into. In case that link stops working, the same thing as a drawing, with how the
+direction reads:
+
+![A two-microphone array and its direction scale](https://raw.githubusercontent.com/niruse/woofalytics-addon/main/docs/images/microphone-array.svg)
+
+The original project's whole README — why it was made, the hardware, how its program
+ran and how the model can be retrained — is kept in this repository, unchanged, in
+[docs/original](https://github.com/niruse/woofalytics-addon/blob/main/docs/original/README.md),
+so the explanations stay available here.
 
 What that means for this App:
 

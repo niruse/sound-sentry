@@ -17,6 +17,11 @@ author's own explanation, and what it means here, is in
 
 ![Andrea PureAudio USB array microphone](https://andreaelectronics.com/wp-content/uploads/2020/09/Andrea-PureAudio-New-USB-Array-Microphone-1024x424-1.jpg)
 
+## The original project
+This App packages [Woofalytics](https://github.com/mdoulaty/woofalytics) by @mdoulaty. A copy
+of its README, with its pictures and its MIT license, is kept unchanged in
+[docs/original](docs/original/README.md), so its explanations stay available here.
+
 ## Install
 1. Settings → Apps → App store → ⋮ → Repositories → add
    `https://github.com/niruse/woofalytics-addon`.
