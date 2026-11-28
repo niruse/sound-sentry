@@ -13,7 +13,8 @@ entities, a start-up self-test and an ingress page.
    `https://github.com/niruse/woofalytics-addon`.
 2. Install **Woofalytics**, plug in the microphone, start it.
 
-The entities need an MQTT broker (for example the Mosquitto App). Audio is
+Optionally it photographs (and records) any Home Assistant cameras you choose at
+each bark. The entities need an MQTT broker (for example the Mosquitto App). Audio is
 processed on your machine; nothing is sent anywhere. See [the App's docs](woofalytics/DOCS.md)
 for the entities and options.
 

@@ -14,6 +14,8 @@ LICENSE). The model, the 80 ms feature window (8 x 10 ms blocks -> 16 kHz ->
     the direction, the microphone in use, and a "bark" event to automate on;
   - the web page works behind ingress (relative URLs), clips go to
     /share/woofalytics;
+  - cameras: the Home Assistant cameras listed in the `cameras` option are
+    photographed (and optionally recorded) at each bark, into /media/woofalytics;
   - a self-test at start runs the model on a labelled recording from the
     original repo, so a working pipeline is proven before any microphone.
 """
@@ -24,6 +26,7 @@ import datetime as dt
 import json
 import logging
 import os
+import re
 import threading
 import time
 import urllib.request
@@ -50,7 +53,8 @@ MODEL_FS = 16_000
 
 def load_options() -> dict:
     opts = {"device": "", "threshold": 0.88, "save_clips": True,
-            "clip_seconds_before": 15, "clip_seconds_after": 15, "max_clips": 200}
+            "clip_seconds_before": 15, "clip_seconds_after": 15, "max_clips": 200,
+            "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30}
     try:
         opts.update(json.loads(Path("/data/options.json").read_text()))
     except (OSError, ValueError):
@@ -188,6 +192,10 @@ class Mqtt:
             "event/woofalytics/bark/config": {
                 "name": "Bark", "unique_id": "woofalytics_bark_event",
                 "state_topic": f"{self.BASE}/event", "event_types": ["bark"]},
+            "image/woofalytics/last_bark_picture/config": {
+                "name": "Last bark picture", "unique_id": "woofalytics_last_bark_picture",
+                "image_topic": f"{self.BASE}/picture", "content_type": "image/jpeg",
+                "icon": "mdi:camera"},
         }
         for topic, cfg in entities.items():
             cfg = {k: v for k, v in {**cfg, **avail, "device": dev}.items() if v is not None}
@@ -201,6 +209,11 @@ class Mqtt:
             self.client.publish(f"{self.BASE}/{topic}",
                                 value if isinstance(value, str) else json.dumps(value),
                                 retain=retain)
+
+
+    def publish_raw(self, topic: str, payload: bytes) -> None:
+        if self.client is not None:
+            self.client.publish(f"{self.BASE}/{topic}", payload, retain=True)
 
 
 class State:
@@ -256,17 +269,104 @@ def pick_source(mics: dict[str, int], wanted: str) -> str | None:
     return next(iter(mics), None)
 
 
-def prune_clips(folder: Path, keep: int) -> int:
-    """Keep the newest `keep` clips (0 = keep everything); returns how many went."""
+def prune_clips(folder: Path, keep: int, pattern: str = "*.wav") -> int:
+    """Keep the newest `keep` files (0 = keep everything); returns how many went."""
     if keep <= 0:
         return 0
-    old = sorted(folder.glob("*.wav"), key=lambda f: f.stat().st_mtime, reverse=True)[keep:]
+    old = sorted(folder.glob(pattern), key=lambda f: f.stat().st_mtime, reverse=True)[keep:]
     for f in old:
         try:
             f.unlink()
         except OSError:
             pass
     return len(old)
+
+
+# -- cameras (Home Assistant camera entities, through the Supervisor's API proxy) --------
+
+class Cameras:
+    """A picture (and optionally a recording) from each chosen camera, per bark.
+
+    The picture is fetched by this App and written to /media/woofalytics, so it
+    needs no Home Assistant path configuration; the first one is also published
+    as the "Last bark picture" entity. A recording is made by Home Assistant's
+    own camera.record into the same folder (its media folder is allowed by default).
+    """
+    API = "http://supervisor/core/api"
+    FOLDER = Path("/media/woofalytics")
+
+    def __init__(self, opts: dict, mqtt) -> None:
+        self.mqtt = mqtt
+        self.cams = []
+        for cam in opts.get("cameras") or []:
+            cam = str(cam).strip().lower()
+            if re.fullmatch(r"camera\.[a-z0-9_]+", cam):
+                if cam not in self.cams:
+                    self.cams.append(cam)
+            elif cam:
+                LOG.warning("cameras: '%s' is not a camera entity id (camera.something) - skipped", cam)
+        self.record = max(0, int(opts.get("camera_record_seconds") or 0))
+        self.cooldown = max(0, int(opts.get("camera_cooldown_seconds") or 0))
+        self.keep = int(opts.get("max_clips", 200))
+        self.token = os.environ.get("SUPERVISOR_TOKEN")
+        self.last = 0.0
+        if self.cams:
+            LOG.info("Cameras at each bark: %s%s", self.cams,
+                     f", recording {self.record} s" if self.record else "")
+            if not self.token:
+                LOG.warning("No Supervisor token: cameras cannot be reached")
+
+    def _call(self, path: str, body: dict | None = None, timeout: float = 20) -> bytes:
+        req = urllib.request.Request(
+            f"{self.API}/{path}",
+            data=json.dumps(body).encode() if body is not None else None,
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read()
+
+    def on_bark(self, now: float | None = None) -> bool:
+        """Start a capture unless one ran within the cooldown. True when started."""
+        now = time.time() if now is None else now
+        if not self.cams or not self.token or now - self.last < self.cooldown:
+            return False
+        self.last = now
+        stamp = f"{dt.datetime.now():%Y%m%d-%H%M%S}"
+        threading.Thread(target=self.capture, args=(stamp,), daemon=True).start()
+        return True
+
+    def capture(self, stamp: str) -> None:
+        try:
+            self.FOLDER.mkdir(parents=True, exist_ok=True)
+        except OSError as err:
+            LOG.warning("Cannot use %s: %s", self.FOLDER, err)
+            return
+        published = False
+        for cam in self.cams:
+            name = cam.split(".", 1)[1]
+            if self.record:                          # start first: it runs for a while
+                threading.Thread(target=self._record, args=(cam, stamp, name), daemon=True).start()
+            try:
+                jpg = self._call(f"camera_proxy/{cam}")
+                (self.FOLDER / f"{stamp}_{name}.jpg").write_bytes(jpg)
+                LOG.info("Picture from %s (%d KB)", cam, len(jpg) // 1024)
+                if not published:
+                    self.mqtt.publish_raw("picture", jpg)
+                    published = True
+            except Exception as err:  # noqa: BLE001 - one dead camera must not stop the rest
+                LOG.warning("No picture from %s: %s", cam, err)
+        per_kind = self.keep * len(self.cams)
+        prune_clips(self.FOLDER, per_kind, "*.jpg")
+        prune_clips(self.FOLDER, per_kind, "*.mp4")
+
+    def _record(self, cam: str, stamp: str, name: str) -> None:
+        try:
+            self._call("services/camera/record",
+                       {"entity_id": cam, "duration": self.record,
+                        "filename": f"/media/woofalytics/{stamp}_{name}.mp4"},
+                       timeout=self.record + 60)
+            LOG.info("Recorded %d s from %s", self.record, cam)
+        except Exception as err:  # noqa: BLE001
+            LOG.warning("No recording from %s: %s", cam, err)
 
 
 def real_sources() -> dict[str, int]:
@@ -304,6 +404,7 @@ def find_device(pa, wanted: str) -> tuple[int | None, str]:
 def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     import pyaudio
 
+    cameras = Cameras(opts, mqtt)
     threshold = float(opts.get("threshold", 0.88))
     ef = EventFilter()
     recent: list[int] = []
@@ -387,6 +488,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                 if sum(recent) >= 3 and ef.fire():          # the original's confirmation
                     doa = det.direction(stereo) if has_direction else None
                     LOG.info("BARK p=%.2f direction=%s", p, doa)
+                    cameras.on_bark()
                     mqtt.publish("barking", "ON")
                     STATE.set("barking", "ON")
                     mqtt.publish("event", {"event_type": "bark", "probability": round(p, 2),

@@ -39,6 +39,15 @@ Clips (15 s before + 15 s after a bark) are saved to `/share/woofalytics` when
 `max_clips` are kept. Clips are recordings of your surroundings: they stay on your
 machine and nothing is sent anywhere.
 
+## Cameras
+List Home Assistant camera entities in `cameras` (for example `camera.front_gate`,
+`camera.yard` — any number). At each bark every camera is photographed and the
+pictures are saved to the media folder `woofalytics` (Media → My media), named by
+time and camera. The first camera's picture is also the **Last bark picture**
+entity, ready for a dashboard or a notification. Set `camera_record_seconds` to
+also record a video from each camera (the camera must support streaming).
+`camera_cooldown_seconds` (default 30) stops a barking fit from filling the disk.
+
 ## Options
 - `device`: part of the microphone's name to use. Empty (default): the first
   microphone found.
@@ -47,7 +56,9 @@ machine and nothing is sent anywhere.
   barks to choose.
 - `save_clips`, `clip_seconds_before`, `clip_seconds_after`: the recording kept
   around each bark.
-- `max_clips`: how many clips to keep (default 200, about 1 GB; 0 keeps all).
+- `max_clips`: how many clips to keep (default 200, about 1 GB; 0 keeps all). The
+  same number of pictures and videos is kept per camera.
+- `cameras`, `camera_record_seconds`, `camera_cooldown_seconds`: see Cameras.
 
 The bundled model was trained on the author's own recordings; how well it hears
 other dogs has to be checked on yours.
