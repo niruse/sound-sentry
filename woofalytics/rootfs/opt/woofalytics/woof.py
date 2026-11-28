@@ -61,7 +61,7 @@ def load_options() -> dict:
             "clip_seconds_before": 15, "clip_seconds_after": 15, "keep_events": 100,
             "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30,
             "video_with_sound": True,
-            "microphone_volume": 100, "gain_db": 0, "second_opinion": True,
+            "microphone_volume": 0, "gain_db": 0, "second_opinion": True,
             "unknown_noise_per_day": 20,
             "confirm_hits": 3, "confirm_windows": 5, "barking_seconds": 10,
             "min_seconds_between_events": 1, "max_events_per_minute": 4}
@@ -792,7 +792,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     last_prob_pub = 0.0
     last_bark_ref = [0.0]
     wanted = str(opts.get("device") or "")
-    volume = int(opts.get("microphone_volume", 100) or 0)
+    volume = int(opts.get("microphone_volume", 0) or 0)
     gain = 10 ** (float(opts.get("gain_db", 0) or 0) / 20)
     judge = None
     if opts.get("second_opinion", True):
@@ -879,7 +879,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
         saving_until = None
         clip_event = None        # the event whose sound clip is being collected
         judge_wait: list[list] = []          # [event, chunks still to wait]
-        background = -60.0                   # the room's usual level, dB (follows slowly)
+        background = None                    # the room's usual level, dB (follows slowly)
+        heard_since = time.time()            # the first half minute only teaches the level
         loud_at = 0.0                        # when a loud, so far unexplained sound began
         last_event_at = 0.0
         loudest = 0                          # the loudest sample since the level was last sent
@@ -918,7 +919,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                     if RECORD.is_set():
                         RECORD.clear()
                         started = "manual"
-                    elif unknown_limit > 0:
+                    elif unknown_limit > 0 and background is not None and time.time() - heard_since > 30:
                         if window_db > background + 20 and window_db > -30 and not loud_at:
                             loud_at = time.time()
                         if loud_at and time.time() - loud_at >= 1.0:
@@ -935,7 +936,9 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                             loud_at = 0.0
                 elif RECORD.is_set():
                     RECORD.clear()                    # a clip is being collected already
-                if not loud_at:
+                if background is None:
+                    background = window_db
+                elif not loud_at:
                     background += 0.005 * (window_db - background)
                 if started:
                     event = event_stamp()
@@ -967,8 +970,10 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                             LOG.warning(
                                 "The microphone is very quiet: the loudest moment in 3 minutes was "
                                 "%.0f dB (0 dB is full scale; the model was trained near 0). Barks "
-                                "this quiet are judged badly. Raise microphone_volume, or set "
-                                "gain_db to about %d", heard, suggested_gain(heard))
+                                "this quiet are judged badly. Try a higher microphone_volume or "
+                                "gain_db (about %d) and listen to a clip: both raise the noise as "
+                                "well, so moving the microphone closer helps more",
+                                heard, suggested_gain(heard))
                 recent = (recent + [1 if p >= threshold else 0])[-cfg["confirm_windows"]:]
                 if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None

@@ -148,8 +148,11 @@ crying baby were all "barks".
 - **Input level** (sensor, and on the App's page) is the loudest moment of the last two
   seconds, in dB below full scale. A bark near the microphone should reach about -10 dB;
   a quiet room sits around -50.
-- `microphone_volume` (default 100) sets the microphone's input volume at start and
-  unmutes it; the log says what it was before. 0 leaves it alone.
+- `microphone_volume` sets the microphone's input volume at start and unmutes it; the
+  log says what it was before. 0, the default, leaves it alone. **Raising it raises the
+  noise by as much as the sound**: on the test install going from 27 % to 100 % brought
+  the level to where the model expects it, and filled every clip with hiss. Change it in
+  steps and listen to a clip each time; a microphone closer to the sound does more.
 - `gain_db` amplifies in software when the microphone is still quiet at full volume. The
   log suggests a value after three quiet minutes. 20 dB is ten times louder; noise rises
   with it, so prefer the volume first.

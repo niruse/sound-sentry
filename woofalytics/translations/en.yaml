@@ -7,8 +7,9 @@ configuration:
   microphone_volume:
     name: Microphone volume (%)
     description: >-
-      The microphone's input volume is set to this at start, and it is unmuted.
-      0 leaves it as it is. Watch "Input level": a bark should reach about -10 dB.
+      0 (the default) leaves the microphone's input volume as it is. Any other value
+      sets it at start and unmutes it. Raising it raises the noise too: listen to a
+      clip after changing it.
   gain_db:
     name: Extra gain (dB)
     description: >-

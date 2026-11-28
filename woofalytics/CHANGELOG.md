@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+- `microphone_volume` now defaults to 0 (leave the volume as it is). 0.8.0 set it to
+  100 % by default, which on a quiet microphone filled the recordings with noise.
+- A loud-sound clip is no longer made in the first half minute after start, while the
+  room's usual level is still being learned.
+
 ## 0.9.0
 - **Sounds are a list, not code.** The page's new Sounds tab shows the sounds the App
   knows and adds new ones: any of the general model's 521 sounds, or a sound of your own
