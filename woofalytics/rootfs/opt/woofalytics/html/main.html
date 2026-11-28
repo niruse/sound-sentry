@@ -40,6 +40,7 @@
                    border:1px solid var(--line); background:transparent; color:var(--text); }
   .labels button.on.bark { background:var(--accent); border-color:var(--accent); color:#fff; }
   .labels button.on.not_bark { background:var(--warn); border-color:var(--warn); color:#fff; }
+  .labels button.on.baby_cry { background:#7c3aed; border-color:#7c3aed; color:#fff; }
   .labels button:disabled { opacity:.5; cursor:default; }
 </style>
 </head>
@@ -86,7 +87,7 @@
 
   // What the event really was. The answer is kept with the clip: labelled clips are
   // what the model can be retrained on, so they are not removed with old events.
-  const LABELS = [['bark', 'Bark'], ['not_bark', 'Not a bark']];
+  const LABELS = [['bark', 'Bark'], ['baby_cry', 'Baby crying'], ['not_bark', 'Something else']];
   function labelRow(ev) {
     const row = el('div', 'labels');
     row.append(el('span', 'muted', 'What was it?'));
@@ -115,10 +116,11 @@
     return row;
   }
   function counts() {
-    const barks = current.filter(e => e.label === 'bark').length;
-    const nots = current.filter(e => e.label === 'not_bark').length;
+    const n = value => current.filter(e => e.label === value).length;
+    const barks = n('bark'), cries = n('baby_cry'), others = n('not_bark');
     document.getElementById('count').textContent = !current.length ? ''
-      : '(' + current.length + ')' + (barks + nots ? ' · labelled: ' + barks + ' bark, ' + nots + ' not' : '');
+      : '(' + current.length + ')' + (barks + cries + others
+          ? ' · labelled: ' + barks + ' bark, ' + cries + ' baby crying, ' + others + ' something else' : '');
   }
 
   let shown = '';

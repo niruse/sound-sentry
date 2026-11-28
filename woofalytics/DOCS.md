@@ -144,14 +144,16 @@ The bundled model was trained on a handful of recordings of its author's dog. In
 home it can take other sharp sounds for a bark — a crying baby, for one. What fixes that
 is training it on recordings from your home, and those need someone to say what each was.
 
-On the App's page every event has two buttons, **Bark** and **Not a bark**. Press the
-right one after listening (press it again to take the answer off). The answer is written
-into the event's JSON (`"label": "bark"` or `"not_bark"`) next to its sound clip.
+On the App's page every event has three buttons: **Bark**, **Baby crying** and
+**Something else**. Press the right one after listening (press it again to take the
+answer off). The answer is written into the event's JSON (`"label"`: `"bark"`,
+`"baby_cry"` or `"not_bark"`) next to its sound clip.
 
 - A labelled clip is kept: when the event gets older than `keep_events`, its pictures and
   videos are removed but the sound clip and its JSON stay. They are about 5–8 MB each.
-- "Not a bark" clips matter as much as barks: they are what teaches the model to stay
-  quiet for the baby or the door.
+- The clips that are not barks matter as much as the barks: they are what teaches the
+  model to stay quiet for the baby or the door. Crying has its own button because it is
+  the usual mix-up, and because it is a sound worth recognising by itself.
 - A few dozen of each is a sensible amount before retraining.
 
 Retraining itself is not part of the App yet. The original project's notebook

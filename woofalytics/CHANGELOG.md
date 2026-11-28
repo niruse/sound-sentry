@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+- A third label, **Baby crying**, beside **Bark** and **Something else** (was "Not a
+  bark"): the sound the model most often takes for a bark gets its own answer, so the
+  clips can later teach a model to tell the two apart, or to report crying itself.
+
 ## 0.7.0
 - Label events on the App's page: **Bark** or **Not a bark**. The answer is kept with
   the sound clip, and a labelled clip is not removed with old events (its pictures and

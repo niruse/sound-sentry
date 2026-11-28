@@ -118,6 +118,8 @@ assert woof.set_label(lab, "20260201-100000", "bark")["label"] == "bark"
 assert woof.set_label(lab, "20260201-110000", "not_bark")["label"] == "not_bark"   # no JSON yet: made
 assert woof.read_label(lab, "20260201-100000") == "bark" and woof.read_label(lab, "20260201-120000") is None
 assert woof.set_label(lab, "20260201-100000", "meow") is None          # not a label
+assert woof.set_label(lab, "20260201-130000", "baby_cry")["label"] == "baby_cry"
+assert woof.set_label(lab, "20260201-130000", None) is not None and woof.read_label(lab, "20260201-130000") is None
 assert woof.set_label(lab, "20260209-999999", "bark") is None          # no such event
 assert woof.set_label(lab, "../20260201-100000", "bark") is None       # not an event name
 kept = json_mod = __import__("json").loads((lab / "20260201-100000.json").read_text())
@@ -133,7 +135,7 @@ assert woof.prune_events(lab, 1) == 1
 left = sorted(f.name for f in lab.iterdir())
 assert left == ["20260201-100000.json", "20260201-100000.wav",
                 "20260201-110000.json", "20260201-110000.wav",
-                "20260201-130000.wav", "20260201-130000_gate_cam_100001.jpg",
+                "20260201-130000.json", "20260201-130000.wav", "20260201-130000_gate_cam_100001.jpg",
                 "20260201-130000_gate_cam_100001.mp4"], left
 assert woof.prune_events(lab, 1) == 0                                   # nothing more to remove
 print("labels ok")

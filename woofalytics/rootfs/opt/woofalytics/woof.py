@@ -362,7 +362,9 @@ def list_events(folder: Path) -> list[dict]:
     return sorted(events.values(), key=lambda e: e["id"], reverse=True)
 
 
-LABELS = ("bark", "not_bark")
+# "baby_cry" is its own answer, not just "not a bark": a crying baby is the sound the
+# bundled model most often takes for a bark, and worth recognising in its own right.
+LABELS = ("bark", "baby_cry", "not_bark")
 
 
 def read_label(folder: Path, event: str) -> str | None:
@@ -374,7 +376,7 @@ def read_label(folder: Path, event: str) -> str | None:
 
 
 def set_label(folder: Path, event: str, label: str | None) -> dict | None:
-    """Say what an event really was: "bark", "not_bark", or None to take the label off.
+    """Say what an event really was: one of LABELS, or None to take the label off.
 
     The label is kept in the event's JSON, next to its sound clip: labelled clips are
     what the model can be retrained on. None when there is no such event.
@@ -889,7 +891,7 @@ class Page(BaseHTTPRequestHandler):
             self._send(404, "text/plain", b"not found")
 
     def do_POST(self):
-        """api/label: {"id": "<event>", "label": "bark" | "not_bark" | null}."""
+        """api/label: {"id": "<event>", "label": "bark" | "baby_cry" | "not_bark" | null}."""
         if self.allowed is not None and self.client_address[0] not in self.allowed:
             self._send(403, "text/plain", b"only through Home Assistant")
             return
