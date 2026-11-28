@@ -109,3 +109,41 @@ def sound_discovery(sounds: Sequence[dict[str, Any]], base: str,
 def event_types(sounds: Sequence[dict[str, Any]], learned: Any = ()) -> list[str]:
     """Every kind the Home Assistant event entity can fire with."""
     return ["bark"] + [s["id"] for s in listening(sounds, learned) if s["id"] != "bark"]
+
+
+class NearMiss:
+    """A bark the model almost confirmed: a window well up towards the threshold that
+    no event followed. Such a moment is kept as a clip, so a missed bark can be heard,
+    labelled, and the threshold judged by real sound.
+
+    heard() is told every window's probability; confirmed() when a bark event was made;
+    due() answers once, a second after the first high window, with the highest
+    probability seen - or None when an event took the moment, a clip is being
+    collected, or the last near miss was under a minute ago.
+    """
+    SHARE = 0.68          # of the threshold: 0.6 for the default 0.88
+    WAIT = 1.0            # seconds a confirmation is given to arrive
+    APART = 60.0          # seconds between two near misses
+
+    def __init__(self, threshold: float) -> None:
+        self.level = round(threshold * self.SHARE, 2)
+        self.at, self.p, self.last = 0.0, 0.0, 0.0
+
+    def heard(self, p: float, now: float) -> None:
+        if p >= self.level:
+            if not self.at:
+                self.at = now
+            self.p = max(self.p, p)
+
+    def confirmed(self) -> None:
+        self.at, self.p = 0.0, 0.0
+
+    def due(self, now: float, last_event_at: float, busy: bool) -> float | None:
+        if not self.at or now - self.at < self.WAIT:
+            return None
+        at, p = self.at, self.p
+        self.at, self.p = 0.0, 0.0
+        if busy or last_event_at >= at or now - self.last < self.APART:
+            return None
+        self.last = now
+        return p

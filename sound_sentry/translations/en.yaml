@@ -39,7 +39,8 @@ configuration:
     name: Clips of unrecognised loud sounds (per day)
     description: >-
       A loud sound that no known sound was recognised in is saved as an event, so you
-      can label it and teach a new sound. At most this many a day; 0 turns it off.
+      can label it and teach a new sound. So is a bark the model almost confirmed
+      ("almost a bark"). At most this many a day together; 0 turns both off.
   threshold:
     name: Threshold
     description: >-

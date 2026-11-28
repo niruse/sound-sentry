@@ -343,6 +343,26 @@ assert d["barking_seconds"] == 1 and d["max_events_per_minute"] == 4
 assert sentry.page_languages({}) == ["en"] and sentry.page_languages({"languages": []}) == ["en"]
 assert sentry.page_languages({"languages": ["HE", "en", "he", "xx", 5]}) == ["he", "en"]
 assert sentry.page_languages({"languages": ["ru"]}) == ["ru"] and sentry.page_languages({"languages": ["zz"]}) == ["en"]
+# -- a bark the model almost confirmed
+import detectors as det_mod
+nm = det_mod.NearMiss(0.88)
+assert nm.level == 0.6 and det_mod.NearMiss(0.5).level == 0.34
+nm.heard(0.59, 100.0)
+assert nm.due(102.0, 0.0, False) is None                      # never got near
+nm.heard(0.7, 100.0); nm.heard(0.81, 100.2); nm.heard(0.1, 100.5)
+assert nm.due(100.9, 0.0, False) is None                      # a confirmation may still come
+assert nm.due(101.0, 0.0, False) == 0.81 and nm.due(102.0, 0.0, False) is None    # once
+nm.heard(0.9, 110.0)
+assert nm.due(111.5, 0.0, False) is None                      # under a minute after the last
+nm.heard(0.9, 200.0); nm.confirmed()
+assert nm.due(201.5, 0.0, False) is None                      # it became a bark
+nm.heard(0.9, 300.0)
+assert nm.due(301.5, 300.4, False) is None                    # another sound's event took it
+nm.heard(0.9, 400.0)
+assert nm.due(401.5, 0.0, True) is None                       # a clip was being collected
+nm.heard(0.75, 500.0)
+assert nm.due(501.5, 300.4, False) == 0.75
+assert sounds_mod.Sounds(folder / "near.json", CATALOG).add("near")[0] is None      # a reserved word
 print("settings ok")
 
 # -- events: names, grouping, metadata, pruning

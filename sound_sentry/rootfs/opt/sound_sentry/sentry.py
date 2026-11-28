@@ -41,7 +41,7 @@ import torch
 import torchaudio
 import torchaudio.transforms as T
 
-from detectors import Watch, event_types, listening, sound_discovery, worth_asking
+from detectors import NearMiss, Watch, event_types, listening, sound_discovery, worth_asking
 from event_filter import EventFilter
 from second_opinion import HOP, WINDOW
 from training import PER_CLIP, Trainer, loudest, region
@@ -415,7 +415,8 @@ def note_event(folder: Path, event: str, probability: float, direction: int | No
     """Create or update <event>.json: the strongest probability, the bark count.
 
     kind is what started the event: a sound's id ("bark"), "manual" for the Record
-    button, or "unknown" for a loud sound nothing recognised. It is set once.
+    button, "unknown" for a loud sound nothing recognised, or "near" for a bark the
+    model almost confirmed. It is set once.
     """
     path = folder / f"{event}.json"
     try:
@@ -1090,6 +1091,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
     look_at, look_peak = 0.0, -120.0        # the general model looks twice a second
     unknown_limit = max(0, int(opts.get("unknown_noise_per_day", 20) or 0))
     unknown_day, unknown_count, unknown_last = "", 0, 0.0    # at most that many a day
+    near = NearMiss(threshold)              # barks the model almost confirmed
+    near_p = 0.0
 
     def second_opinion(event: str, sound: bytes) -> None:
         """Ask YAMNet what the seconds around the bark were; write it into the event."""
@@ -1238,6 +1241,15 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                             loud_at = 0.0
                 else:
                     RECORD.take(mic["id"])            # a clip is being collected already
+                # -- a bark the model almost confirmed, a second ago, and no event since
+                almost = near.due(time.time(), last_event_at, saving_until is not None or bool(started))
+                if almost is not None and unknown_limit > 0:
+                    today = dt.date.today().isoformat()
+                    if unknown_day != today:
+                        unknown_day, unknown_count = today, 0
+                    if unknown_count < unknown_limit:
+                        unknown_count += 1
+                        started, near_p, loud_at = "near", almost, 0.0
                 if background is None:
                     background = window_db
                 elif not loud_at:
@@ -1273,10 +1285,17 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                             saving_until, clip_event = len(history) + after, event
                 if started:
                     event = new_event()
-                    note_event(clips, event, 0.0, None, round(len(history) / 100, 1), kind=started,
-                               microphone=heard_by)
-                    LOG.info("%s clip %s", "Recorded on request:" if started == "manual"
-                             else "A loud sound nothing recognised:", event)
+                    if started == "near":
+                        note_event(clips, event, round(near_p, 2), None,
+                                   max(0.0, round(len(history) / 100 - 1, 1)), kind=started,
+                                   microphone=heard_by)
+                        LOG.info("%sAlmost a bark (%.2f, the threshold is %.2f): clip %s",
+                                 tag, near_p, threshold, event)
+                    else:
+                        note_event(clips, event, 0.0, None, round(len(history) / 100, 1), kind=started,
+                                   microphone=heard_by)
+                        LOG.info("%s clip %s", "Recorded on request:" if started == "manual"
+                                 else "A loud sound nothing recognised:", event)
                     saving_until, clip_event = len(history) + after, event
                     if opinion and judge.available:
                         judge_wait.append([event, 100])
@@ -1310,9 +1329,11 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                                 "well, so moving the microphone closer helps more",
                                 heard, suggested_gain(heard))
                 recent = (recent + [1 if p >= threshold else 0])[-cfg["confirm_windows"]:]
+                near.heard(p, now)
                 if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None
                     LOG.info("%sBARK p=%.2f direction=%s", tag, p, doa)
+                    near.confirmed()
                     # A bark while a clip is still being collected belongs to that
                     # clip's event, so its sound and its pictures stay together.
                     event = clip_event or new_event()

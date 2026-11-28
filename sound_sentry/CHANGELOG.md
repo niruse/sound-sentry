@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+- **"Almost a bark" events.** When the bark model gets most of the way to the threshold
+  but no bark is confirmed, the moment is saved as an event with its sound, the highest
+  probability reached and the general model's opinion - so a missed bark is no longer
+  lost: it can be heard and labelled, and it shows what a lower threshold or a louder
+  microphone would have caught. No notification, no sensor; at most one a minute, within
+  `unknown_noise_per_day`.
+
 ## 0.18.0
 - **The page's languages are an option** (`languages`): English alone by default; add `he`
   and/or `ru` for Hebrew and Russian. Only the chosen languages appear in the page's

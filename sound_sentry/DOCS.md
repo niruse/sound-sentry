@@ -229,6 +229,15 @@ sound in which nothing was recognised is saved by itself, at most
 `unknown_noise_per_day` times a day (default 20; 0 turns it off). These clips have no
 camera pictures.
 
+**Almost a bark.** A bark is confirmed when 3 of 5 windows in a row are over the
+threshold. When the bark model gets most of the way there (about two thirds of the
+threshold, 60% for the default) and no bark is confirmed in the next second, the moment
+is saved as an event marked "almost a bark", with the highest probability reached and
+the general model's opinion. It makes no notification and switches no sensor: it is
+there so a missed bark can be heard and labelled, and so you can see whether a lower
+`threshold` or a louder microphone would have caught it. At most one a minute, and they
+count towards `unknown_noise_per_day`.
+
 - A labelled clip is kept: when the event gets older than `keep_events`, its pictures and
   videos are removed but the sound clip and its JSON stay. They are about 5–8 MB each.
 - The clips that are not barks matter as much as the barks: they are what teaches the

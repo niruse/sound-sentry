@@ -158,7 +158,7 @@
       playMoment:(at) => `Play the moment (${at})`,
       videosCarry:'The videos carry this sound: play a video to see and hear the moment together.',
       second:'Second opinion (YAMNet)', heard:'heard', dog:'dog', babyCry:'baby cry', aDog:'a dog', aBaby:'a baby crying',
-      kindManual:'recorded by hand', kindUnknown:'loud sound, not recognised',
+      kindManual:'recorded by hand', kindUnknown:'loud sound, not recognised', kindNear:'almost a bark',
       all:'All events', unlabelled:'Not labelled yet', labelled:'labelled',
       record:'Record now', recording:'Recording…',
       recordNote:'Record now keeps the last 15 seconds and the next ones as an event, to label and teach from.',
@@ -198,7 +198,7 @@
       playMoment:(at) => `נגן את הרגע (${at})`,
       videosCarry:'הסרטונים כוללים את הקול הזה: נגן סרטון כדי לראות ולשמוע את הרגע יחד.',
       second:'דעה שנייה (YAMNet)', heard:'נשמע', dog:'כלב', babyCry:'בכי תינוק', aDog:'כלב', aBaby:'תינוק בוכה',
-      kindManual:'הוקלט ידנית', kindUnknown:'רעש חזק, לא מזוהה',
+      kindManual:'הוקלט ידנית', kindUnknown:'רעש חזק, לא מזוהה', kindNear:'כמעט נביחה',
       all:'כל האירועים', unlabelled:'עוד לא תויגו', labelled:'תויגו',
       record:'הקלט עכשיו', recording:'מקליט…',
       recordNote:'"הקלט עכשיו" שומר את 15 השניות האחרונות ואת הבאות כאירוע, כדי לתייג וללמד ממנו.',
@@ -238,7 +238,7 @@
       playMoment:(at) => `Воспроизвести момент (${at})`,
       videosCarry:'В видео вставлен этот звук: включите видео, чтобы увидеть и услышать момент вместе.',
       second:'Второе мнение (YAMNet)', heard:'услышано', dog:'собака', babyCry:'плач ребёнка', aDog:'собака', aBaby:'плач ребёнка',
-      kindManual:'записано вручную', kindUnknown:'громкий звук, не распознан',
+      kindManual:'записано вручную', kindUnknown:'громкий звук, не распознан', kindNear:'почти лай',
       all:'Все события', unlabelled:'Ещё без метки', labelled:'с меткой',
       record:'Записать сейчас', recording:'Запись…',
       recordNote:'«Записать сейчас» сохраняет последние 15 секунд и следующие как событие — чтобы пометить и научить.',
@@ -563,6 +563,7 @@
       head.append(el('strong', '', when(ev.id)));
       if (ev.kind === 'manual') head.append(el('span', 'pill kind', t('kindManual')));
       else if (ev.kind === 'unknown') head.append(el('span', 'pill kind', t('kindUnknown')));
+      else if (ev.kind === 'near') head.append(el('span', 'pill kind', t('kindNear')));
       else if (ev.kind && ev.kind !== 'bark') head.append(el('span', 'pill kind', labelName(ev.kind)));
       if (ev.microphone) head.append(el('span', 'pill', ev.microphone));
       if (ev.probability) head.append(el('span', 'pill', Math.round(ev.probability * 100) + '% ' + t('sure')));

@@ -27,7 +27,7 @@ OTHER = "other"                      # the label for "none of the sounds"
 LEGACY_LABELS = {"not_bark": OTHER}
 ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 CAMERA_RE = re.compile(r"^camera\.[a-z0-9_]+$")
-RESERVED = {OTHER, "not_bark", "unknown", "manual", "all", "none"}
+RESERVED = {OTHER, "not_bark", "unknown", "manual", "near", "all", "none"}
 
 DEFAULTS: list[dict[str, Any]] = [
     {"id": "bark", "name": "Dog bark", "source": "original", "enabled": True,
