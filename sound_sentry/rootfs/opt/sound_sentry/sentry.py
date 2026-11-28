@@ -1003,6 +1003,10 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                  shared: dict | None = None) -> None:
     mic = mic or mic_list(opts)[0]
     shared = shared or shared_parts(opts, mqtt)
+    try:
+        torch.set_num_threads(1)     # the setting is per thread: this listener's own
+    except Exception:  # noqa: BLE001
+        pass
     cameras, judge = shared["cameras"], shared["judge"]
     tag = f"[{mic['name']}] " if mic["listed"] else ""
     heard_by = mic["name"] or None
@@ -1589,6 +1593,9 @@ def parse_range(header: str | None, size: int) -> tuple[int, int, bool] | None:
 
 
 def main() -> None:
+    # Before any model runs (the Dockerfile sets the same; this covers other ways of starting).
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     opts = load_options()
     LOG.info("Starting Sound Sentry (threshold %.2f)", float(opts.get("threshold", 0.88)))

@@ -104,8 +104,8 @@ microphones:
   and is looked for again every 30 seconds.
 - With a list, the single-microphone options `device`, `microphone_volume` and `gain_db`
   are not used.
-- Every microphone costs about as much processor as the first (most of it is the bark
-  model). The Status tab shows the time the model takes for each.
+- Every microphone costs about as much processor as the first - a few percent of one
+  core on a Raspberry Pi 5. The Status tab shows the time the bark model takes for each.
 
 ## What you get (MQTT, device "Sound Sentry")
 - **Barking** (binary sensor): on for 10 s after a confirmed bark (3 of the last 5

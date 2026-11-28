@@ -21,6 +21,9 @@ ARG BUILD_VERSION=dev
 ENV SENTRY_VERSION=$BUILD_VERSION
 
 COPY rootfs /
-ENV PYTHONUNBUFFERED=1 MPLBACKEND=Agg
+# One thread for the models' arithmetic. PyTorch otherwise starts a helper thread per
+# processor core in every thread that uses it, and those helpers wait by spinning:
+# three cores were kept busy doing nothing (seen with api/profile on a Raspberry Pi 5).
+ENV PYTHONUNBUFFERED=1 MPLBACKEND=Agg     OMP_NUM_THREADS=1 OMP_WAIT_POLICY=PASSIVE OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 WORKDIR /opt/sound_sentry
 CMD ["python3", "sentry.py"]

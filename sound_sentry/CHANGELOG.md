@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1
+- **Much less processor use.** The App kept about three processor cores busy doing
+  nothing: helper threads of PyTorch, waiting by spinning. They are no longer started.
+  On a Raspberry Pi 5 the App went from about 280% of a core to a few percent. (The
+  Supervisor shows the figure divided by the number of cores, so it read "70%".)
+- The earlier note that every extra microphone costs as much as the first still holds,
+  but that cost is now small.
+
 ## 0.14.0
 - **Sounds of your own are learned from your labels.** Add a sound by name, label at
   least 8 events as that sound and 8 as anything else, and the App learns it: a small
