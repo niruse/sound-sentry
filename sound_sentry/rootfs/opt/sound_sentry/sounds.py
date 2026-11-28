@@ -14,6 +14,7 @@ Nothing here imports the audio code or Home Assistant, so the tests load it alon
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -37,8 +38,17 @@ DEFAULTS: list[dict[str, Any]] = [
 
 
 def slug(name: str) -> str:
-    """An id out of a name: "Door bell!" -> "door_bell". Empty when nothing is left."""
-    text = re.sub(r"[^a-z0-9]+", "_", (name or "").strip().lower()).strip("_")
+    """An id out of a name: "Door bell!" -> "door_bell". Empty when nothing is left.
+
+    Ids are plain lower-case Latin letters and digits (they go into MQTT topics and
+    file contents). A name with letters of another alphabet - Hebrew, Russian... -
+    cannot be spelled that way, so it gets an id made from the name itself: the
+    same name always gives the same id, and two names never share one.
+    """
+    name = (name or "").strip().lower()
+    if any(ch.isalnum() and not ch.isascii() for ch in name):
+        return "s_" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:10]  # noqa: S324 - a name, not a secret
+    text = re.sub(r"[^a-z0-9]+", "_", name).strip("_")
     if text and not text[0].isalpha():
         text = "s_" + text
     return text[:32]

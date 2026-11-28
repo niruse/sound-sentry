@@ -1,20 +1,40 @@
 # Sound Sentry for Home Assistant
 
 A Home Assistant App (add-on) that listens to a microphone and tells Home Assistant what
-it hears: a dog barking, a baby crying, a door bell — or any sound you add. Each event
-is kept with its sound clip and with pictures and video from the cameras you choose, so
-you can hear and see the moment together.
+it hears: a dog barking, a baby crying, a door bell — or any sound you add or teach it.
+Each event is kept with its sound clip and with pictures and video from the cameras you
+choose, so you can hear and see the moment together.
 
-- **Sounds are a list you edit**, not code: the bark, any of a general sound model's 521
-  sounds, or a sound of your own by name. Each sound has its own cameras.
-- **You teach it**: every event has a button per sound to say what it really was, and a
-  sound of your own is learned from those labels - on your machine, in seconds.
+![The events page](examples/images/events-page.png)
+
+## What it does
+
+- **Sounds are a list you edit**, not code. Three kinds:
+  - the **dog bark**, detected by the original Woofalytics model;
+  - any of the **521 sounds of a general model** (YAMNet): baby crying, door bell,
+    breaking glass, smoke alarm, speech… pick from a searchable list, no training;
+  - a **sound of your own**, by any name in any language, learned from your labels.
+- **You teach it.** Every event has a button per sound to say what it really was, and
+  **Another sound…** to label it with anything else. With 8 clips of your sound and 8 of
+  other things the App learns it by itself, checks itself, and starts listening for it —
+  on your machine, in seconds.
+- **Collecting examples**: **Record now** keeps the last seconds as an event, and a loud
+  sound that nothing recognised is kept too, so you can label it.
+- **Cameras**: at each event a picture, and optionally a video with the microphone's
+  sound in it, from the cameras you choose — per sound, or per microphone.
+- **Home Assistant entities** over MQTT: a sensor for every sound that is switched on,
+  one event entity that fires with the sound's name, the last picture, the input level,
+  and a "second opinion" of the general model on each event.
 - **Several microphones** at once, each with a name, its own sensors and its own cameras.
-- **Private**: everything runs and stays on your machine, and the App's page is reachable
-  only through Home Assistant.
+- **Its own page** in Hebrew, English and Russian: live level, events with their sound
+  (played louder than recorded, so quiet clips can be heard), pictures and videos, the
+  list of sounds, and status.
+- **Private**: everything runs and stays on your machine, and the page is reachable only
+  through Home Assistant.
+- **Light**: a few percent of one core on a Raspberry Pi 5, about 250 MB of memory.
 - Works with any microphone Home Assistant's audio service sees, on 64-bit machines
   (Raspberry Pi 4/5, Home Assistant Green/Yellow, Intel/AMD). With a 2-microphone array it
-  also gives the direction.
+  also gives the bark's direction.
 
 Sound Sentry grew out of [Woofalytics](https://github.com/mdoulaty/woofalytics) by
 @mdoulaty (MIT) and was called Woofalytics until version 0.11. His bark model and its
@@ -38,47 +58,64 @@ copy of its README, with its pictures and its MIT license, is kept unchanged in
 1. Settings → Apps → App store → ⋮ → Repositories → add
    `https://github.com/niruse/sound-sentry`.
 2. Install **Sound Sentry**, plug in the microphone, start it.
+3. Open its page (**Open web UI**). Barks are detected at once; other sounds are added on
+   the **Sounds** tab.
 
-The Home Assistant entities need an MQTT broker (for example the Mosquitto App). See
-[the App's docs](sound_sentry/DOCS.md) for the entities and options.
+The Home Assistant entities need an MQTT broker (for example the Mosquitto App). Cameras,
+several microphones and every other option are explained in
+[the App's docs](sound_sentry/DOCS.md).
 
 **Coming from Woofalytics?** Install Sound Sentry from this repository and remove
 Woofalytics; the events you kept and your labels move over at the first start. See the
 [changelog](sound_sentry/CHANGELOG.md).
 
+## Adding and teaching sounds
+
+| You want | Do this |
+|---|---|
+| A sound the general model knows (baby crying, door bell, glass…) | **Sounds** tab → tap the box, search, tap the sound. It is listened for from then on. |
+| A sound of your own | **Sounds** tab → type any name → *Add as a sound of my own*. Then label events with it. |
+| To say what an event was | On the event: tap the sound's button, or **Another sound…** for one that is not in your list yet. |
+| Examples of a sound | **Record now** right after it happens; loud unrecognised sounds are kept by themselves. |
+| To see how the learning stands | **Sounds** tab: how many clips, how well it did in its own check, and **Learn now**. |
+
+A sound of your own is used only after it was right about at least 75% of the clips held
+back in its own check; until then it stays a label. More about it in
+[the docs](sound_sentry/DOCS.md).
+
 ## Dashboard and automations
 
 [`examples/dashboard.yaml`](examples/dashboard.yaml) is a ready dashboard made of built-in cards
-only: the state and the last bark, the probability gauge, direction, microphone and self-test,
-the picture from the last bark, history graphs and a bark log.
+only: what was heard last, the bark gauge, the input level, the general model's second
+opinion, microphone and self-test, the picture from the last event, history graphs and a log.
 
 1. **Settings → Dashboards → Add dashboard → New dashboard from scratch.**
 2. Open it, **✎ → ⋮ → Raw configuration editor**, paste the file.
-3. Replace `YOUR_APP_SLUG` as the top of the file explains (it links to the App's events page).
+3. Replace `YOUR_APP_SLUG` as the top of the file explains (it links to the App's events page),
+   and add a tile for each sound you switched on (the file shows how).
 
-![Dashboard](examples/images/dashboard-barks.png)
-
-The App's own page (**Open web UI**) lists every bark event: the microphone's sound beside the
-pictures and videos the cameras took at that moment. Videos carry the microphone's sound, so
-playing one plays the bark.
-
-![Bark events](examples/images/events-page.png)
+![Dashboard](examples/images/dashboard.png)
 
 [`examples/automations.yaml`](examples/automations.yaml) has four automations to copy: a phone
-notification with the bark's picture, the yard light on a night bark, a warning after a lot of
-barking, and one for an unplugged microphone.
+notification with the event's picture, the yard light on a night bark, a warning after a lot of
+barking, and one for an unplugged microphone. For another sound, use its own sensor, or the
+event entity with the sound's id as the event type.
 
-> The pictures above are rendered by
+> The pictures on this page are rendered by
 > [`examples/render_screenshots.py`](examples/render_screenshots.py) from the dashboard file and
 > the App's real page, with invented readings and drawn camera pictures — no real home, camera
 > or account data.
 
 ## How it decides, in short
-Sound is scored in 80 ms windows; a bark is confirmed when 3 of the last 5 windows
-pass the threshold (0.88), then rate-limited to 4 events a minute. Every one of
-those numbers is an option — see "How a bark is decided — and how to tune it" in
-[the App's docs](sound_sentry/DOCS.md), which also has a table of symptoms and the
-option to change for each.
+- **Bark**: sound is scored in 80 ms windows; a bark is confirmed when 3 of the last 5
+  windows pass the threshold (0.88), then rate-limited to 4 events a minute.
+- **Catalog sounds and your own**: twice a second the general model is shown the last
+  second — only when it stands out from the room — and two of three looks over the
+  sound's threshold make an event, at most one every 10 seconds per sound.
+
+Every one of those numbers is an option or a per-sound setting — see
+[the App's docs](sound_sentry/DOCS.md), which also has a table of symptoms and the option
+to change for each.
 
 ## License
 MIT — see [LICENSE](sound_sentry/rootfs/opt/sound_sentry/LICENSE).

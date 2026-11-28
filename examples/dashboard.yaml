@@ -3,15 +3,21 @@
 # 1. Settings → Dashboards → Add dashboard → New dashboard from scratch.
 # 2. Open it, ✎ → ⋮ → Raw configuration editor, paste this file.
 #
-# The entity ids below are the ones the App creates. The "All bark events" button opens the
-# App's own page; its address is /app/<the App's slug>. Installed from this repository the
-# slug looks like `1a2b3c4d_sound_sentry` — copy it from the address bar when you open the App
+# The entity ids below are the ones the App creates. The "All events" button opens the App's
+# own page; its address is /app/<the App's slug>. Installed from this repository the slug
+# looks like `1a2b3c4d_sound_sentry` — copy it from the address bar when you open the App
 # (Settings → Apps → Sound Sentry → Open web UI) and replace YOUR_APP_SLUG.
+#
+# Every sound you switch on in the App (a catalog sound, or one of your own once it is
+# learned) gets a sensor named after it — "Baby crying" becomes
+# binary_sensor.sound_sentry_baby_crying. Add a tile for each one you use, like the
+# commented example below. With several microphones, each also has its own
+# "<name> input level" and "<name> bark probability" sensors.
 
 views:
-  - title: Barks
-    path: barks
-    icon: mdi:dog
+  - title: Sounds
+    path: sounds
+    icon: mdi:ear-hearing
     type: sections
     max_columns: 2
     sections:
@@ -21,13 +27,15 @@ views:
             content: >-
               {% set mic = states('sensor.sound_sentry_microphone') %}
               {% set ev = states('event.sound_sentry_bark') %}
+              {% set kind = state_attr('event.sound_sentry_bark', 'event_type') or 'bark' %}
+              {% set direction = state_attr('event.sound_sentry_bark', 'direction') %}
               ## {{ 'Microphone not connected' if mic in ['not connected', 'unavailable', 'unknown']
-                    else ('Barking now' if is_state('binary_sensor.sound_sentry_barking', 'on') else 'Quiet') }}
+                    else ('Barking now' if is_state('binary_sensor.sound_sentry_barking', 'on') else 'Listening') }}
 
-              {% if ev in ['unknown', 'unavailable'] %}No bark detected yet.{% else %}Last bark
-              **{{ relative_time(as_datetime(ev)) }} ago** ·
-              {{ ((state_attr('event.sound_sentry_bark', 'probability') or 0) * 100) | round | int }}% sure ·
-              direction {{ state_attr('event.sound_sentry_bark', 'direction') }}°{% endif %}
+              {% if ev in ['unknown', 'unavailable'] %}Nothing heard yet.{% else %}Last heard:
+              **{{ kind | replace('_', ' ') }}**, {{ relative_time(as_datetime(ev)) }} ago ·
+              {{ ((state_attr('event.sound_sentry_bark', 'probability') or 0) * 100) | round | int }}% sure{% if
+              direction is not none %} · direction {{ direction }}°{% endif %}{% endif %}
           - type: gauge
             entity: sensor.sound_sentry_bark_probability
             name: Bark probability (latest peak)
@@ -48,6 +56,22 @@ views:
             name: Direction
             grid_options:
               columns: 6
+          # A sound you switched on in the App — one tile for each:
+          # - type: tile
+          #   entity: binary_sensor.sound_sentry_baby_crying
+          #   name: Baby crying
+          #   grid_options:
+          #     columns: 6
+          - type: tile
+            entity: sensor.sound_sentry_input_level
+            name: Input level
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: sensor.sound_sentry_second_opinion
+            name: Second opinion on the last event
+            grid_options:
+              columns: 6
           - type: tile
             entity: sensor.sound_sentry_microphone
             name: Microphone
@@ -60,10 +84,10 @@ views:
               columns: 12
           - type: picture-entity
             entity: image.sound_sentry_last_bark_picture
-            name: Picture from the last bark
+            name: Picture from the last event
             show_state: false
           - type: button
-            name: All bark events — sound, pictures and videos
+            name: All events — sound, pictures, videos and labels
             icon: mdi:image-multiple
             show_state: false
             tap_action:
@@ -75,11 +99,17 @@ views:
             heading: History
             icon: mdi:chart-line
           - type: history-graph
-            title: Probability — last 6 hours
+            title: Bark probability — last 6 hours
             hours_to_show: 6
             entities:
               - entity: sensor.sound_sentry_bark_probability
                 name: Probability
+          - type: history-graph
+            title: Input level — last 6 hours
+            hours_to_show: 6
+            entities:
+              - entity: sensor.sound_sentry_input_level
+                name: Input level
           - type: history-graph
             title: Barking — last 24 hours
             hours_to_show: 24
@@ -87,9 +117,10 @@ views:
               - entity: binary_sensor.sound_sentry_barking
                 name: Barking
           - type: logbook
-            title: Bark log — 48 hours
+            title: Sound log — 48 hours
             hours_to_show: 48
             target:
               entity_id:
                 - event.sound_sentry_bark
+                - sensor.sound_sentry_second_opinion
                 - sensor.sound_sentry_microphone

@@ -155,6 +155,10 @@
       stReady:(a, p, n) => `Learned from ${p} clips of it and ${n} of other things; right ${a}% of the time in its own check. It is listened for when switched on.`,
       stWeak:(a) => `Learned, but right only ${a}% of the time in its own check, so it is not listened for yet. Label more clips.`,
       otherSound:'Another sound…',
+      errName:'The name needs at least two letters or digits.', errExists:'A sound with this name already exists.',
+      errNoSound:'This sound is no longer in the list.', errChange:'This change is not possible.',
+      errLabel:'This event or label is not known any more. Reload the page.', errRequest:'The request was not understood.',
+      errBuiltIn:'A built-in sound cannot be removed; it can be switched off.',
       on:'on', examples:(n) => `${n} labelled`, remove:'Remove', notLearned:'not learned yet',
       addTitle:'Add a sound', addIntro:'Tap the box to open the list of the 521 sounds of the general model and type to narrow it, or type any name for a sound of your own.',
       search:'Search or type a name…', ownSound:(n) => `Add "${n}" as a sound of my own`, noMatch:'Nothing in the list matches.',
@@ -183,6 +187,10 @@
       stReady:(a, p, n) => `נלמד מ-${p} קליפים שלו ו-${n} של דברים אחרים; צודק ב-${a}% מהמקרים בבדיקה העצמית. כשהוא פעיל, מאזינים לו.`,
       stWeak:(a) => `נלמד, אבל צודק רק ב-${a}% מהמקרים בבדיקה העצמית, ולכן עוד לא מאזינים לו. תייג עוד קליפים.`,
       otherSound:'קול אחר…',
+      errName:'השם צריך לפחות שתי אותיות או ספרות.', errExists:'כבר יש קול בשם הזה.',
+      errNoSound:'הקול הזה כבר לא ברשימה.', errChange:'השינוי הזה לא אפשרי.',
+      errLabel:'האירוע או התיוג כבר לא מוכרים. טען את הדף מחדש.', errRequest:'הבקשה לא הובנה.',
+      errBuiltIn:'אי אפשר להסיר קול מובנה; אפשר לכבות אותו.',
       on:'פעיל', examples:(n) => `${n} מתויגים`, remove:'הסר', notLearned:'עוד לא נלמד',
       addTitle:'הוספת קול', addIntro:'הקש על התיבה כדי לפתוח את רשימת 521 הקולות של המודל הכללי והקלד כדי לצמצם אותה, או הקלד שם חופשי לקול משלך.',
       search:'חפש או הקלד שם…', ownSound:(n) => `הוסף את "${n}" כקול משלי`, noMatch:'אין התאמה ברשימה.',
@@ -211,6 +219,10 @@
       stReady:(a, p, n) => `Изучен по ${p} записям этого звука и ${n} других; верен в ${a}% случаев при самопроверке. Если включён — распознаётся.`,
       stWeak:(a) => `Изучен, но верен только в ${a}% случаев при самопроверке, поэтому пока не распознаётся. Пометьте больше записей.`,
       otherSound:'Другой звук…',
+      errName:'В названии должно быть не меньше двух букв или цифр.', errExists:'Звук с таким названием уже есть.',
+      errNoSound:'Этого звука больше нет в списке.', errChange:'Такое изменение невозможно.',
+      errLabel:'Событие или метка больше не известны. Обновите страницу.', errRequest:'Запрос не понят.',
+      errBuiltIn:'Встроенный звук нельзя удалить; его можно выключить.',
       on:'вкл.', examples:(n) => `помечено: ${n}`, remove:'Удалить', notLearned:'ещё не изучен',
       addTitle:'Добавить звук', addIntro:'Нажмите на поле, чтобы открыть список из 521 звука общей модели, и вводите текст для поиска — или введите любое название для своего звука.',
       search:'Поиск или название…', ownSound:(n) => `Добавить «${n}» как свой звук`, noMatch:'В списке ничего не найдено.',
@@ -489,6 +501,12 @@
   // The catalog as a list that opens under the box and narrows as you type. (A native
   // datalist does not open on phones.) Tapping a sound adds it; the first row adds
   // whatever was typed as a sound of your own.
+  // what the App answers when it refuses, in the page's language
+  const ERRORS = {'the name needs at least two letters or digits': 'errName',
+    'a sound with this name already exists': 'errExists', 'no such sound': 'errNoSound',
+    'not a valid change': 'errChange', 'unknown event or label': 'errLabel', 'bad request': 'errRequest',
+    'a built-in sound cannot be removed (it can be switched off)': 'errBuiltIn'};
+  const errText = e => !e ? '' : (ERRORS[e] ? t(ERRORS[e]) : e);
   function fillSuggest(box, typed, pick, hide) {
     const q = typed.toLowerCase();
     const both = c => [c.toLowerCase(), catName(c).toLowerCase()];
@@ -522,12 +540,12 @@
         const body = {action: 'add', name, enabled: false};
         if (fromCatalog) body.classes = [name];
         const j = await post('api/sounds', body);
-        if (!j.ok) { note.textContent = j.error || ''; return; }
+        if (!j.ok) { note.textContent = errText(j.error); return; }
         sounds = j.sounds; labels = j.labels; sound = j.sound;
       }
       const r = await post('api/label', {id: ev.id, label: sound.id});
       if (r.ok) { ev.label = r.label || null; renderFilter(); renderEvents(true); renderSounds(); }
-      else note.textContent = r.error || '';
+      else note.textContent = errText(r.error);
     } catch (e) { note.textContent = String(e); }
   }
   async function addSound(name, fromCatalog) {
@@ -581,7 +599,7 @@
     try {
       const j = await post('api/sounds', body);
       if (j.ok) { sounds = j.sounds; labels = j.labels; renderFilter(); renderEvents(true); renderSounds(); renderLive(); return true; }
-      $('add-err').textContent = j.error || '';
+      $('add-err').textContent = errText(j.error);
     } catch (e) { $('add-err').textContent = String(e); }
     return false;
   }

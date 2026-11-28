@@ -469,6 +469,17 @@ short = pathlib.Path(tempfile.mkdtemp())
 (short / "names_zz.txt").write_text("a\nb\nc\n", encoding="utf-8")
 assert sentry.catalog_names(short, ["x", "y", "z"]) == {"zz": ["a", "b", "c"]}
 assert sentry.catalog_names(short, []) == {}
+# -- a sound may be named in any alphabet
+assert sounds_mod.slug("Door bell!") == "door_bell" and sounds_mod.slug("2 beeps") == "s_2_beeps"
+door = sounds_mod.slug("סגירת דלת")
+assert sounds_mod.ID_RE.match(door) and door == sounds_mod.slug("  סגירת דלת ") and door != sounds_mod.slug("פתיחת דלת")
+assert sounds_mod.ID_RE.match(sounds_mod.slug("Дверь")) and sounds_mod.slug("דלת 2") != sounds_mod.slug("חלון 2")
+assert sounds_mod.slug("!!") == "" and sounds_mod.slug("") == ""
+named = sounds_mod.Sounds(pathlib.Path(tempfile.mkdtemp()) / "sounds.json", CATALOG)
+made_he, why_he = named.add("סגירת דלת")
+assert why_he == "" and made_he["name"] == "סגירת דלת" and made_he["source"] == "trained" and made_he["id"] == door
+assert named.add("סגירת דלת")[1] == "a sound with this name already exists"
+assert named.normalise_label(door) == door and door in named.labels()
 print("labels ok")
 
 # -- Range header

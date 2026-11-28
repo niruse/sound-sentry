@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.1
+- Fixed: a sound of your own could not be given a name in Hebrew, Russian or any other
+  non-Latin alphabet ("the name needs at least two letters or digits").
+- The page's error messages are in the page's language.
+- The example dashboard and the README cover every sound, not only barks.
+
 ## 0.15.0
 - **The 521 sounds of the general model have Hebrew and Russian names.** The list for
   adding a sound, the sounds' descriptions and the second opinion on each event are shown

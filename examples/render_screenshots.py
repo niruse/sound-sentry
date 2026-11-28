@@ -4,7 +4,7 @@
 
 Two pictures are written to examples/images/:
 
-  dashboard-barks.png   examples/dashboard.yaml, drawn as HTML in Home Assistant's dark
+  dashboard.png   examples/dashboard.yaml, drawn as HTML in Home Assistant's dark
                         style from the dashboard file itself (cards, names, templates);
   events-page.png       the App's own page (rootfs/opt/sound_sentry/html/main.html, the real
                         file) fed with invented bark events.
@@ -46,7 +46,10 @@ STATES: dict[str, tuple[str, dict]] = {
     "sensor.sound_sentry_bark_direction": ("90", {"unit": "°"}),
     "sensor.sound_sentry_microphone": ("alsa_input.usb-Example_USB_Microphone-00.analog-stereo", {}),
     "sensor.sound_sentry_self_test": ("found 17/17 barks, 0 false alarms", {}),
-    "event.sound_sentry_bark": (ago(minutes=4).isoformat(), {"probability": 0.96, "direction": 90}),
+    "event.sound_sentry_bark": (ago(minutes=4).isoformat(),
+                                {"probability": 0.96, "direction": 90, "event_type": "bark"}),
+    "sensor.sound_sentry_input_level": ("-14", {"unit": "dB"}),
+    "sensor.sound_sentry_second_opinion": ("bark", {}),
     "image.sound_sentry_last_bark_picture": (ago(minutes=4).isoformat(), {}),
 }
 BARKS = [ago(minutes=4), ago(minutes=47), ago(hours=1, minutes=52), ago(hours=5, minutes=10),
@@ -288,7 +291,7 @@ def browser() -> str:
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     exe, tmp = browser(), Path(tempfile.mkdtemp())
-    for name, page, width, scheme in (("dashboard-barks", dashboard_html(), 1180, None),
+    for name, page, width, scheme in (("dashboard", dashboard_html(), 1180, None),
                                       ("events-page", events_html(), 1000, "--force-dark-mode")):
         src = tmp / f"{name}.html"
         src.write_text(page, encoding="utf-8")
