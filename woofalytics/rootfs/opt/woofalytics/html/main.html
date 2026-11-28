@@ -15,21 +15,33 @@
   body { margin:0; padding:16px; background:var(--bg); color:var(--text);
          font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
   main { max-width:980px; margin:0 auto; }
-  h1 { font-size:20px; margin:0 0 12px; }
-  h2 { font-size:16px; margin:22px 0 10px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:12px; }
+  h1 { font-size:20px; margin:0; flex:1; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  select, input[type=text], input[type=number] { font:inherit; padding:6px 8px; border-radius:8px;
+         border:1px solid var(--line); background:var(--card); color:var(--text); }
+  nav { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }
+  nav button, .btn { font:inherit; font-size:14px; padding:7px 14px; border-radius:999px; cursor:pointer;
+         border:1px solid var(--line); background:transparent; color:var(--text); }
+  nav button.on, .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .btn.danger { color:var(--bad); }
+  section { display:none; } section.on { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
   .now { display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
   .big { font-size:34px; font-weight:800; font-variant-numeric:tabular-nums; min-width:92px; }
   .bar { flex:1 1 220px; height:14px; background:var(--line); border-radius:8px; overflow:hidden; position:relative; }
   .bar > i { display:block; height:100%; width:0; background:var(--accent); transition:width .4s; }
   .bar > b { position:absolute; top:0; bottom:0; width:2px; background:var(--bad); }
   .muted { color:var(--muted); font-size:13px; }
-  .event { margin-bottom:12px; }
-  .head { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:baseline; margin-bottom:10px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+  .grow { flex:1; }
+  .head { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:baseline; margin-bottom:10px; }
   .head strong { font-size:16px; }
   .pill { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+  .pill.kind { border-color:var(--warn); color:var(--warn); }
   audio { width:100%; margin-bottom:10px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; margin-top:10px; }
   figure { margin:0; }
   figure img, figure video { width:100%; border-radius:10px; display:block; background:#000; }
   figcaption { font-size:12px; color:var(--muted); margin-top:4px; }
@@ -38,76 +50,232 @@
             padding-top:10px; border-top:1px solid var(--line); }
   .labels button { font:inherit; font-size:13px; padding:6px 14px; border-radius:999px; cursor:pointer;
                    border:1px solid var(--line); background:transparent; color:var(--text); }
-  .labels button.on.bark { background:var(--accent); border-color:var(--accent); color:#fff; }
-  .labels button.on.not_bark { background:var(--warn); border-color:var(--warn); color:#fff; }
-  .labels button.on.baby_cry { background:#7c3aed; border-color:#7c3aed; color:#fff; }
+  .labels button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .labels button.on.other { background:var(--warn); border-color:var(--warn); }
   .labels button:disabled { opacity:.5; cursor:default; }
+  .sound { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
+  .sound:first-of-type { border-top:0; }
+  .sound .name { font-weight:600; min-width:140px; }
+  .err { color:var(--bad); font-size:13px; }
+  dl { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px; margin:0; }
+  dt { color:var(--muted); } dd { margin:0; word-break:break-word; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Woofalytics</h1>
-  <div class="card now">
-    <div class="big" id="prob">–</div>
-    <div class="bar" title="Bark probability; the red line is the threshold"><i id="fill"></i><b id="mark"></b></div>
-    <div class="muted" id="mic"></div>
-  </div>
+  <header>
+    <h1>Woofalytics</h1>
+    <select id="lang" aria-label="Language">
+      <option value="en">English</option><option value="he">עברית</option><option value="ru">Русский</option>
+    </select>
+  </header>
+  <nav id="tabs"></nav>
 
-  <h2>Bark events <span class="muted" id="count"></span></h2>
-  <div id="events"><div class="card empty">Loading…</div></div>
+  <section id="tab-live">
+    <div class="card now">
+      <div class="big" id="prob">–</div>
+      <div class="bar"><i id="fill"></i><b id="mark"></b></div>
+    </div>
+    <div class="card"><dl id="live-facts"></dl></div>
+  </section>
+
+  <section id="tab-events">
+    <div class="row" style="margin-bottom:12px">
+      <span class="muted grow" id="count"></span>
+      <select id="filter" aria-label="Filter"></select>
+      <button class="btn primary" id="record" type="button"></button>
+    </div>
+    <div class="muted" id="record-note" style="margin-bottom:10px"></div>
+    <div id="events"></div>
+  </section>
+
+  <section id="tab-sounds">
+    <div class="card">
+      <h2 data-t="soundsTitle"></h2>
+      <div class="muted" data-t="soundsIntro" style="margin-bottom:6px"></div>
+      <div id="sounds"></div>
+    </div>
+    <div class="card">
+      <h2 data-t="addTitle"></h2>
+      <div class="muted" data-t="addIntro" style="margin-bottom:10px"></div>
+      <div class="row">
+        <input type="text" id="new-name" list="catalog" class="grow" maxlength="60">
+        <datalist id="catalog"></datalist>
+        <button class="btn primary" id="add" type="button" data-t="add"></button>
+      </div>
+      <div class="err" id="add-err"></div>
+    </div>
+  </section>
+
+  <section id="tab-status">
+    <div class="card"><dl id="status-facts"></dl></div>
+  </section>
 </main>
 <script>
   // Relative URLs everywhere: the page is served behind Home Assistant ingress.
+  // ---- words, in three languages (Hebrew is laid out right to left) -------------------
+  const T = {
+    en: { live:'Live', events:'Events', sounds:'Sounds', status:'Status',
+      mic:'Microphone', level:'Input level', quiet:'very quiet', selftest:'Self-test', notConnected:'not connected',
+      threshold:'Threshold', probNow:'Bark probability now',
+      noEvents:'No events yet. They appear here with their sound, pictures and videos.',
+      sure:'sure', direction:'direction', barks:'barks', whatWasIt:'What was it?', other:'Something else',
+      noClip:'No sound clip for this event.',
+      barkAt:(s) => `The trigger is ${s} s into the sound; playback starts 3 s before it.`,
+      videosCarry:'The videos carry this sound: play a video to see and hear the moment together.',
+      second:'Second opinion (YAMNet)', heard:'heard', dog:'dog', babyCry:'baby cry', aDog:'a dog', aBaby:'a baby crying',
+      kindManual:'recorded by hand', kindUnknown:'loud sound, not recognised',
+      all:'All events', unlabelled:'Not labelled yet', labelled:'labelled',
+      record:'Record now', recording:'Recording…',
+      recordNote:'Record now keeps the last 15 seconds and the next ones as an event, to label and teach from.',
+      soundsTitle:'The sounds it knows', soundsIntro:'Every sound is also a label you can give an event.',
+      srcOriginal:'the original bark model', srcGeneral:'general model (YAMNet)', srcTrained:'your own: learned from the clips you label',
+      on:'on', examples:(n) => `${n} labelled`, remove:'Remove', notLearned:'not learned yet',
+      addTitle:'Add a sound', addIntro:'Pick one of the general model\'s 521 sounds from the list, or type any name for a sound of your own.',
+      snd_bark:'Dog bark', snd_baby_cry:'Baby crying',
+      add:'Add', version:'Version', sounds_:'Sounds', eventsKept:'Events kept' },
+    he: { live:'חי', events:'אירועים', sounds:'קולות', status:'מצב',
+      mic:'מיקרופון', level:'עוצמת קלט', quiet:'שקט מאוד', selftest:'בדיקה עצמית', notConnected:'לא מחובר',
+      threshold:'סף', probNow:'הסתברות לנביחה כרגע',
+      noEvents:'אין עדיין אירועים. הם יופיעו כאן עם ההקלטה, התמונות והסרטונים.',
+      sure:'ודאות', direction:'כיוון', barks:'נביחות', whatWasIt:'מה זה היה?', other:'משהו אחר',
+      noClip:'אין הקלטת קול לאירוע הזה.',
+      barkAt:(s) => `הרגע שזוהה נמצא ${s} שניות מתחילת ההקלטה; הניגון מתחיל 3 שניות לפניו.`,
+      videosCarry:'הסרטונים כוללים את הקול הזה: נגן סרטון כדי לראות ולשמוע את הרגע יחד.',
+      second:'דעה שנייה (YAMNet)', heard:'נשמע', dog:'כלב', babyCry:'בכי תינוק', aDog:'כלב', aBaby:'תינוק בוכה',
+      kindManual:'הוקלט ידנית', kindUnknown:'רעש חזק, לא מזוהה',
+      all:'כל האירועים', unlabelled:'עוד לא תויגו', labelled:'תויגו',
+      record:'הקלט עכשיו', recording:'מקליט…',
+      recordNote:'"הקלט עכשיו" שומר את 15 השניות האחרונות ואת הבאות כאירוע, כדי לתייג וללמד ממנו.',
+      soundsTitle:'הקולות שהוא מכיר', soundsIntro:'כל קול הוא גם תיוג שאפשר לתת לאירוע.',
+      srcOriginal:'מודל הנביחות המקורי', srcGeneral:'מודל כללי (YAMNet)', srcTrained:'קול משלך: נלמד מהקליפים שתתייג',
+      on:'פעיל', examples:(n) => `${n} מתויגים`, remove:'הסר', notLearned:'עוד לא נלמד',
+      addTitle:'הוספת קול', addIntro:'בחר אחד מ־521 הקולות של המודל הכללי מהרשימה, או הקלד שם חופשי לקול משלך.',
+      snd_bark:'נביחת כלב', snd_baby_cry:'בכי תינוק',
+      add:'הוסף', version:'גרסה', sounds_:'קולות', eventsKept:'אירועים שמורים' },
+    ru: { live:'Сейчас', events:'События', sounds:'Звуки', status:'Состояние',
+      mic:'Микрофон', level:'Уровень входа', quiet:'очень тихо', selftest:'Самопроверка', notConnected:'не подключён',
+      threshold:'Порог', probNow:'Вероятность лая сейчас',
+      noEvents:'Событий пока нет. Они появятся здесь со звуком, снимками и видео.',
+      sure:'уверенность', direction:'направление', barks:'лай', whatWasIt:'Что это было?', other:'Что-то другое',
+      noClip:'У этого события нет записи звука.',
+      barkAt:(s) => `Момент срабатывания — на ${s}-й секунде записи; воспроизведение начинается за 3 с до него.`,
+      videosCarry:'В видео вставлен этот звук: включите видео, чтобы увидеть и услышать момент вместе.',
+      second:'Второе мнение (YAMNet)', heard:'услышано', dog:'собака', babyCry:'плач ребёнка', aDog:'собака', aBaby:'плач ребёнка',
+      kindManual:'записано вручную', kindUnknown:'громкий звук, не распознан',
+      all:'Все события', unlabelled:'Ещё без метки', labelled:'с меткой',
+      record:'Записать сейчас', recording:'Запись…',
+      recordNote:'«Записать сейчас» сохраняет последние 15 секунд и следующие как событие — чтобы пометить и научить.',
+      soundsTitle:'Известные звуки', soundsIntro:'Каждый звук — это и метка, которую можно дать событию.',
+      srcOriginal:'исходная модель лая', srcGeneral:'общая модель (YAMNet)', srcTrained:'свой звук: изучается по помеченным записям',
+      on:'вкл.', examples:(n) => `помечено: ${n}`, remove:'Удалить', notLearned:'ещё не изучен',
+      addTitle:'Добавить звук', addIntro:'Выберите один из 521 звука общей модели из списка или введите любое название для своего звука.',
+      snd_bark:'Лай собаки', snd_baby_cry:'Плач ребёнка',
+      add:'Добавить', version:'Версия', sounds_:'Звуки', eventsKept:'Сохранено событий' },
+  };
+  const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
+  const wanted = new URLSearchParams(location.search).get('lang') || store.get('woof-lang') ||
+                 (navigator.language || 'en').slice(0, 2).replace('iw', 'he');
+  let lang = T[wanted] ? wanted : 'en';
+  const t = (key, ...args) => { const v = T[lang][key] ?? T.en[key] ?? key; return typeof v === 'function' ? v(...args) : v; };
+
+  const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
     if (text !== undefined) n.textContent = text;
     return n;
   };
+  const post = async (path, body) => (await fetch(path, {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json();
   const camName = c => c.replace(/_/g, ' ');
   const clock = s => s.slice(0, 2) + ':' + s.slice(2, 4) + ':' + s.slice(4, 6);
-  function when(id) {            // "YYYYmmdd-HHMMSS" -> local date and time
-    const d = new Date(+id.slice(0, 4), +id.slice(4, 6) - 1, +id.slice(6, 8),
-                       +id.slice(9, 11), +id.slice(11, 13), +id.slice(13, 15));
-    return d.toLocaleString(undefined, {weekday: 'short', day: '2-digit', month: '2-digit',
-                                        hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  const when = id => new Date(+id.slice(0, 4), +id.slice(4, 6) - 1, +id.slice(6, 8), +id.slice(9, 11),
+    +id.slice(11, 13), +id.slice(13, 15)).toLocaleString(lang, {weekday: 'short', day: '2-digit',
+    month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'});
+
+  // ---- state ------------------------------------------------------------------------
+  let tab = store.get('woof-tab') || 'events';
+  let live = {}, current = [], shown = '', sounds = [], labels = [], catalog = [], filter = 'all';
+  // the built-in sounds have a name in each language; the others carry the name they were given
+  const soundName = s => T[lang]['snd_' + s.id] || T.en['snd_' + s.id] || s.name;
+  const labelName = id => id === 'other' ? t('other') : (sounds.find(s => s.id === id) ? soundName(sounds.find(s => s.id === id)) : id);
+
+  function facts(target, pairs) {
+    const dl = $(target);
+    dl.replaceChildren();
+    for (const [k, v] of pairs) { dl.append(el('dt', '', k), el('dd', '', v == null || v === '' ? '–' : String(v))); }
   }
 
-  async function live() {
-    try {
-      const d = await (await fetch('api/bark')).json();
-      const pct = Math.round((d.bark_probability || 0) * 100);
-      document.getElementById('prob').textContent = pct + '%';
-      document.getElementById('fill').style.width = pct + '%';
-      if (d.threshold) document.getElementById('mark').style.left = Math.round(d.threshold * 100) + '%';
-      const level = d.level == null || d.level === '' ? '' : ' · input level ' + d.level + ' dB' +
-        (Number(d.level) < -30 ? ' (very quiet)' : '');
-      document.getElementById('mic').textContent =
-        'Microphone: ' + (d.microphone || '?') + level + (d.self_test ? ' · self-test: ' + d.self_test : '');
-    } catch (e) { /* the App is restarting */ }
+  function chrome() {                       // everything that is only words
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'he' ? 'rtl' : 'ltr';
+    $('lang').value = lang;
+    document.querySelectorAll('[data-t]').forEach(n => { n.textContent = t(n.dataset.t); });
+    const nav = $('tabs');
+    nav.replaceChildren();
+    for (const name of ['live', 'events', 'sounds', 'status']) {
+      const b = el('button', name === tab ? 'on' : '', t(name));
+      b.type = 'button';
+      b.addEventListener('click', () => { tab = name; store.set('woof-tab', tab); chrome(); });
+      nav.append(b);
+      $('tab-' + name).classList.toggle('on', name === tab);
+    }
+    $('record').textContent = t('record');
+    $('record-note').textContent = t('recordNote');
+    renderLive(); renderFilter(); renderEvents(true); renderSounds();
   }
 
-  // What the event really was. The answer is kept with the clip: labelled clips are
-  // what the model can be retrained on, so they are not removed with old events.
-  const LABELS = [['bark', 'Bark'], ['baby_cry', 'Baby crying'], ['not_bark', 'Something else']];
+  // ---- live and status ----------------------------------------------------------------
+  function renderLive() {
+    const pct = Math.round((live.bark_probability || 0) * 100);
+    $('prob').textContent = live.bark_probability == null ? '–' : pct + '%';
+    $('fill').style.width = pct + '%';
+    if (live.threshold) $('mark').style.insetInlineStart = Math.round(live.threshold * 100) + '%';
+    const mic = live.microphone === 'not connected' ? t('notConnected') : live.microphone;
+    const level = live.level == null || live.level === '' ? null
+      : live.level + ' dB' + (Number(live.level) < -30 ? ' (' + t('quiet') + ')' : '');
+    facts('live-facts', [[t('probNow'), live.bark_probability == null ? null : pct + '%'],
+      [t('threshold'), live.threshold == null ? null : Math.round(live.threshold * 100) + '%'],
+      [t('level'), level], [t('mic'), mic]]);
+    facts('status-facts', [[t('mic'), mic], [t('level'), level], [t('selftest'), live.self_test],
+      [t('version'), live.version], [t('sounds_'), sounds.filter(s => s.enabled).map(soundName).join(', ')],
+      [t('eventsKept'), current.length]]);
+  }
+  async function pollLive() {
+    try { live = await (await fetch('api/bark')).json(); renderLive(); } catch (e) { /* restarting */ }
+  }
+
+  // ---- events ---------------------------------------------------------------------------
+  function counts() {
+    const done = current.filter(e => e.label).length;
+    $('count').textContent = !current.length ? '' : current.length + ' · ' + t('labelled') + ': ' + done;
+  }
+  function renderFilter() {
+    const sel = $('filter');
+    sel.replaceChildren();
+    for (const [value, text] of [['all', t('all')], ['none', t('unlabelled')], ...labels.map(l => [l, labelName(l)])]) {
+      const o = el('option', '', text); o.value = value; sel.append(o);
+    }
+    sel.value = [...sel.options].some(o => o.value === filter) ? filter : (filter = 'all');
+  }
   function labelRow(ev) {
     const row = el('div', 'labels');
-    row.append(el('span', 'muted', 'What was it?'));
-    const buttons = LABELS.map(([value, text]) => {
-      const b = el('button', value + (ev.label === value ? ' on' : ''), text);
-      b.type = 'button';
+    row.append(el('span', 'muted', t('whatWasIt')));
+    const buttons = labels.map(value => {
+      const b = el('button', (value === 'other' ? 'other' : '') + (ev.label === value ? ' on' : ''), labelName(value));
+      b.type = 'button'; b.dataset.value = value;
       b.addEventListener('click', async () => {
-        const want = ev.label === value ? null : value;      // a second click takes it off
+        const want = ev.label === value ? null : value;        // a second click takes it off
         buttons.forEach(x => { x.disabled = true; });
         try {
-          const r = await fetch('api/label', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                                              body: JSON.stringify({id: ev.id, label: want})});
-          const j = await r.json();
+          const j = await post('api/label', {id: ev.id, label: want});
           if (j.ok) {
             ev.label = j.label || null;
-            buttons.forEach((x, i) => x.classList.toggle('on', LABELS[i][0] === ev.label));
-            shown = JSON.stringify(current);                 // same list: no redraw, players go on
-            counts();
+            buttons.forEach(x => x.classList.toggle('on', x.dataset.value === ev.label));
+            shown = JSON.stringify(current);                   // same list: no redraw, players go on
+            counts(); renderSounds();
           }
         } catch (e) { /* left as it was */ }
         buttons.forEach(x => { x.disabled = false; });
@@ -117,46 +285,33 @@
     row.append(...buttons);
     return row;
   }
-  function counts() {
-    const n = value => current.filter(e => e.label === value).length;
-    const barks = n('bark'), cries = n('baby_cry'), others = n('not_bark');
-    document.getElementById('count').textContent = !current.length ? ''
-      : '(' + current.length + ')' + (barks + cries + others
-          ? ' · labelled: ' + barks + ' bark, ' + cries + ' baby crying, ' + others + ' something else' : '');
-  }
-
-  let shown = '';
-  let current = [];
-  async function events() {
-    let list;
-    try { list = await (await fetch('api/events')).json(); } catch (e) { return; }
-    const key = JSON.stringify(list);
-    if (key === shown) return;            // nothing new: leave players alone
+  function renderEvents(force) {
+    const key = JSON.stringify(current);
+    if (!force && key === shown) return;      // nothing new: leave players alone
     shown = key;
-    current = list;
-    const box = document.getElementById('events');
+    const box = $('events');
     box.replaceChildren();
     counts();
-    if (!list.length) {
-      box.append(el('div', 'card empty', 'No bark yet. Events appear here with their sound, pictures and videos.'));
-      return;
-    }
+    const list = current.filter(e => filter === 'all' || (filter === 'none' ? !e.label : e.label === filter));
+    if (!list.length) { box.append(el('div', 'card empty', t('noEvents'))); return; }
     for (const ev of list) {
-      const card = el('div', 'card event');
+      const card = el('div', 'card');
       const head = el('div', 'head');
       head.append(el('strong', '', when(ev.id)));
-      if (ev.probability != null) head.append(el('span', 'pill', Math.round(ev.probability * 100) + '% sure'));
-      if (ev.direction != null) head.append(el('span', 'pill', 'direction ' + ev.direction + '°'));
-      if (ev.barks > 1) head.append(el('span', 'pill', ev.barks + ' barks'));
+      if (ev.kind === 'manual') head.append(el('span', 'pill kind', t('kindManual')));
+      else if (ev.kind === 'unknown') head.append(el('span', 'pill kind', t('kindUnknown')));
+      else if (ev.kind && ev.kind !== 'bark') head.append(el('span', 'pill kind', labelName(ev.kind)));
+      if (ev.probability) head.append(el('span', 'pill', Math.round(ev.probability * 100) + '% ' + t('sure')));
+      if (ev.direction != null) head.append(el('span', 'pill', t('direction') + ' ' + ev.direction + '°'));
+      if (ev.barks > 1) head.append(el('span', 'pill', ev.barks + ' ' + t('barks')));
       card.append(head);
       const so = ev.second_opinion;
       if (so) {
-        const names = {bark: 'a dog', baby_cry: 'a baby crying'};
-        const heard = names[so.verdict] || so.verdict;
-        const tops = (so.top || []).map(t => t[0] + ' ' + Math.round(t[1] * 100) + '%').join(', ');
-        card.append(el('div', 'muted', 'Second opinion (YAMNet): ' + heard + ' — dog ' +
-          Math.round(so.dog * 100) + '%, baby cry ' + Math.round(so.baby_cry * 100) + '%' +
-          (tops ? '; heard: ' + tops : '') + (so.level_db != null ? '; level ' + so.level_db + ' dB' : '')));
+        const heard = {bark: t('aDog'), baby_cry: t('aBaby')}[so.verdict] || so.verdict;
+        const tops = (so.top || []).map(x => x[0] + ' ' + Math.round(x[1] * 100) + '%').join(', ');
+        card.append(el('div', 'muted', t('second') + ': ' + heard + ' — ' + t('dog') + ' ' + Math.round(so.dog * 100) +
+          '%, ' + t('babyCry') + ' ' + Math.round(so.baby_cry * 100) + '%' + (tops ? '; ' + t('heard') + ': ' + tops : '') +
+          (so.level_db != null ? '; ' + t('level') + ' ' + so.level_db + ' dB' : '')));
       }
       if (ev.audio) {
         const a = el('audio');
@@ -164,17 +319,13 @@
         const at = ev.audio_bark_at;
         if (at != null) a.addEventListener('loadedmetadata', () => { a.currentTime = Math.max(0, at - 3); }, {once: true});
         card.append(a);
-        if (at != null) card.append(el('div', 'muted',
-          'Microphone: the bark is ' + Math.round(at) + ' s into the sound; playback starts 3 s before it. ' +
-          (ev.sound_in_video ? 'The videos below carry this sound: play a video to see and hear the bark together.'
-                             : 'Videos start at the bark.')));
+        if (at != null) card.append(el('div', 'muted', t('barkAt', Math.round(at)) + (ev.sound_in_video ? ' ' + t('videosCarry') : '')));
       } else {
-        card.append(el('div', 'muted', 'No sound clip for this event.'));
+        card.append(el('div', 'muted', t('noClip')));
       }
       const media = [...ev.videos.map(v => ['video', v]), ...ev.pictures.map(p => ['img', p])];
       if (media.length) {
         const grid = el('div', 'grid');
-        grid.style.marginTop = '10px';
         for (const [tag, item] of media) {
           const fig = el('figure');
           const m = el(tag);
@@ -190,10 +341,75 @@
       box.append(card);
     }
   }
+  async function pollEvents() {
+    try { current = await (await fetch('api/events')).json(); } catch (e) { return; }
+    renderEvents(false);
+  }
+  $('filter').addEventListener('change', e => { filter = e.target.value; renderEvents(true); });
+  $('record').addEventListener('click', async () => {
+    const b = $('record');
+    b.disabled = true; b.textContent = t('recording');
+    try { await post('api/record', {}); } catch (e) { /* shown by the list not growing */ }
+    setTimeout(() => { b.disabled = false; b.textContent = t('record'); pollEvents(); }, 20000);
+  });
 
-  live(); events();
-  setInterval(live, 2000);
-  setInterval(events, 15000);
+  // ---- sounds -------------------------------------------------------------------------------
+  function renderSounds() {
+    const box = $('sounds');
+    box.replaceChildren();
+    for (const s of sounds) {
+      const row = el('div', 'sound');
+      row.append(el('span', 'name', soundName(s)));
+      row.append(el('span', 'muted grow', {original: t('srcOriginal'), general: t('srcGeneral'), trained: t('srcTrained')}[s.source] +
+        (s.source === 'general' && s.classes.length ? ' — ' + s.classes.join(', ') : '')));
+      row.append(el('span', 'pill', t('examples', current.filter(e => e.label === s.id).length)));
+      const on = el('label', 'muted');
+      const box2 = el('input'); box2.type = 'checkbox'; box2.checked = s.enabled;
+      box2.addEventListener('change', async () => { await changeSounds({action: 'update', id: s.id, enabled: box2.checked}); });
+      on.append(box2, ' ' + t('on'));
+      row.append(on);
+      if (!['bark', 'baby_cry'].includes(s.id)) {
+        const rm = el('button', 'btn danger', t('remove')); rm.type = 'button';
+        rm.addEventListener('click', async () => { await changeSounds({action: 'remove', id: s.id}); });
+        row.append(rm);
+      }
+      box.append(row);
+    }
+    const dl = $('catalog');
+    if (dl.children.length !== catalog.length) {
+      dl.replaceChildren(...catalog.map(c => { const o = el('option'); o.value = c; return o; }));
+    }
+  }
+  async function changeSounds(body) {
+    $('add-err').textContent = '';
+    try {
+      const j = await post('api/sounds', body);
+      if (j.ok) { sounds = j.sounds; labels = j.labels; renderFilter(); renderEvents(true); renderSounds(); renderLive(); return true; }
+      $('add-err').textContent = j.error || '';
+    } catch (e) { $('add-err').textContent = String(e); }
+    return false;
+  }
+  $('add').addEventListener('click', async () => {
+    const name = $('new-name').value.trim();
+    if (!name) return;
+    const body = {action: 'add', name};
+    if (catalog.includes(name)) body.classes = [name];
+    if (await changeSounds(body)) $('new-name').value = '';
+  });
+  async function loadSounds() {
+    try {
+      const j = await (await fetch('api/sounds')).json();
+      sounds = j.sounds; labels = j.labels; catalog = j.catalog || [];
+      renderFilter(); renderSounds(); renderEvents(true);
+    } catch (e) { /* restarting */ }
+  }
+
+  $('lang').addEventListener('change', e => { lang = e.target.value; store.set('woof-lang', lang); chrome(); });
+  chrome();
+  loadSounds().then(pollEvents);
+  pollLive();
+  setInterval(pollLive, 2000);
+  setInterval(pollEvents, 15000);
 </script>
 </body>
 </html>

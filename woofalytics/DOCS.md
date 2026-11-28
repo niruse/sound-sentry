@@ -171,10 +171,22 @@ The bundled model was trained on a handful of recordings of its author's dog. In
 home it can take other sharp sounds for a bark — a crying baby, for one. What fixes that
 is training it on recordings from your home, and those need someone to say what each was.
 
-On the App's page every event has three buttons: **Bark**, **Baby crying** and
+On the App's page every event has a button for each sound the App knows, and
 **Something else**. Press the right one after listening (press it again to take the
-answer off). The answer is written into the event's JSON (`"label"`: `"bark"`,
-`"baby_cry"` or `"not_bark"`) next to its sound clip.
+answer off). The answer is written into the event's JSON (`"label"`: the sound's id, or
+`"other"`) next to its sound clip.
+
+**Adding a sound.** The **Sounds** tab lists the sounds and adds new ones: pick one of the
+general model's 521 sounds from the list (door bell, glass, smoke alarm...), or type any
+name for a sound of your own. A new sound is a new button on every event. The list is kept
+in the App's data, not in the options.
+
+**Getting examples of a sound it does not know yet.** Nothing makes an event for a sound
+the App cannot recognise, so there are two other ways to get a clip to label:
+**Record now** on the Events tab keeps the last 15 seconds and the next ones; and a loud
+sound in which nothing was recognised is saved by itself, at most
+`unknown_noise_per_day` times a day (default 20; 0 turns it off). These clips have no
+camera pictures.
 
 - A labelled clip is kept: when the event gets older than `keep_events`, its pictures and
   videos are removed but the sound clip and its JSON stay. They are about 5–8 MB each.
@@ -183,7 +195,8 @@ answer off). The answer is written into the event's JSON (`"label"`: `"bark"`,
   the usual mix-up, and because it is a sound worth recognising by itself.
 - A few dozen of each is a sensible amount before retraining.
 
-Retraining itself is not part of the App yet. The original project's notebook
+Detecting the new sounds live, and learning them from your labels, are the next
+versions; this one collects and labels. Retraining is not part of the App yet. The original project's notebook
 (`notebooks/woofalytics-model.ipynb`, see [docs/original](https://github.com/niruse/woofalytics-addon/blob/main/docs/original/README.md))
 does it on a computer, from clips and a list of where the barks are.
 
@@ -214,6 +227,7 @@ not fill the disk.
   microphone found.
 - `microphone_volume`, `gain_db`: see "How loud the microphone is".
 - `second_opinion`: see "A second opinion".
+- `unknown_noise_per_day`: see "Teaching it your sounds".
 - `threshold`, `confirm_hits`, `confirm_windows`, `barking_seconds`,
   `min_seconds_between_events`, `max_events_per_minute`: the detection logic, see
   "How a bark is decided".

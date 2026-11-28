@@ -19,6 +19,11 @@ configuration:
     description: >-
       After each event, ask a general sound model (YAMNet) what it heard - a dog, a
       baby crying, speech... It is shown with the event and decides nothing.
+  unknown_noise_per_day:
+    name: Clips of unrecognised loud sounds (per day)
+    description: >-
+      A loud sound that no known sound was recognised in is saved as an event, so you
+      can label it and teach a new sound. At most this many a day; 0 turns it off.
   threshold:
     name: Threshold
     description: >-

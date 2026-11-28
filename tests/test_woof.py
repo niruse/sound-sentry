@@ -22,6 +22,10 @@ except ImportError:
 sys.path.insert(0, sys.argv[1])
 os.environ["SUPERVISOR_TOKEN"] = "test-token"
 import woof  # noqa: E402
+import sounds as sounds_mod  # noqa: E402
+
+CATALOG = ["Speech", "Dog", "Bark", "Baby cry, infant cry", "Doorbell", "Glass"]
+woof.SOUNDS = sounds_mod.Sounds(pathlib.Path(tempfile.mkdtemp()) / "sounds.json", CATALOG)
 
 # -- microphones
 out = ("0\tauto_null.monitor\tmodule-null-sink.c\ts16le 2ch 44100Hz\tSUSPENDED\n"
@@ -123,7 +127,8 @@ for ev in ("20260101-100000", "20260101-110000", "20260102-090000"):
 (folder / "20260101-110000_../evil_110001.jpg".replace("/", "_")).write_bytes(b"x")
 meta = woof.note_event(folder, "20260101-110000", 0.9, 90, 15.0)
 assert abs(meta.pop("bark_epoch") - time.time()) < 5
-assert meta == {"barks": 1, "probability": 0.9, "direction": 90, "audio_bark_at": 15.0}, meta
+assert meta == {"barks": 1, "probability": 0.9, "direction": 90, "audio_bark_at": 15.0, "kind": "bark"}, meta
+assert woof.note_event(folder, "20260101-100000", 0.0, None, 12.0, kind="manual")["kind"] == "manual"
 meta = woof.note_event(folder, "20260101-110000", 0.95, 80)
 meta = woof.note_event(folder, "20260101-110000", 0.89, 10)
 assert meta["barks"] == 3 and meta["probability"] == 0.95 and meta["direction"] == 80
@@ -184,7 +189,7 @@ for ev in ("20260201-100000", "20260201-110000", "20260201-120000", "20260201-13
     (lab / f"{ev}_gate_cam_100001.mp4").write_bytes(b"mp4")
 woof.note_event(lab, "20260201-100000", 0.9, 90, 15.0)
 assert woof.set_label(lab, "20260201-100000", "bark")["label"] == "bark"
-assert woof.set_label(lab, "20260201-110000", "not_bark")["label"] == "not_bark"   # no JSON yet: made
+assert woof.set_label(lab, "20260201-110000", "not_bark")["label"] == "other"   # the old name, kept
 assert woof.read_label(lab, "20260201-100000") == "bark" and woof.read_label(lab, "20260201-120000") is None
 assert woof.set_label(lab, "20260201-100000", "meow") is None          # not a label
 assert woof.set_label(lab, "20260201-130000", "baby_cry")["label"] == "baby_cry"
@@ -195,9 +200,9 @@ kept = json_mod = __import__("json").loads((lab / "20260201-100000.json").read_t
 assert kept["probability"] == 0.9 and kept["label"] == "bark" and kept["labelled_at"] > 0
 labelled = {e["id"]: e["label"] for e in woof.list_events(lab)}
 assert labelled == {"20260201-130000": None, "20260201-120000": None,
-                    "20260201-110000": "not_bark", "20260201-100000": "bark"}, labelled
+                    "20260201-110000": "other", "20260201-100000": "bark"}, labelled
 assert "label" not in woof.set_label(lab, "20260201-110000", None)     # taken off again
-assert woof.set_label(lab, "20260201-110000", "not_bark")["label"] == "not_bark"
+assert woof.set_label(lab, "20260201-110000", "other")["label"] == "other"
 woof.set_label(lab, "20260201-120000", None)                            # unlabelled, has a JSON now
 # keep the newest 1: 130000 stays whole, 120000 (unlabelled) goes, the two labelled keep clip + JSON
 assert woof.prune_events(lab, 1) == 1
@@ -299,7 +304,7 @@ assert get("/media/notes.txt")[0] == 404
 assert get("/media/..%2F..%2Fetc%2Fpasswd")[0] == 404
 assert get("/media/20260101-999999.wav")[0] == 404
 st, hd, body = get("/")
-assert st == 200 and b"Bark events" in body
+assert st == 200 and b"tab-events" in body and "עברית".encode() in body
 st, hd, body = get("/api/bark")
 assert st == 200 and "threshold" in json.loads(body)
 
@@ -315,14 +320,40 @@ def post(path, payload, raw=None):
 
 
 assert post("/api/label", {"id": "20260101-110000", "label": "not_bark"}) == (
-    200, {"ok": True, "id": "20260101-110000", "label": "not_bark"})
-assert [e["label"] for e in json.loads(get("/api/events")[2]) if e["id"] == "20260101-110000"] == ["not_bark"]
+    200, {"ok": True, "id": "20260101-110000", "label": "other"})
+assert [e["label"] for e in json.loads(get("/api/events")[2]) if e["id"] == "20260101-110000"] == ["other"]
 assert post("/api/label", {"id": "20260101-110000", "label": None})[1]["label"] is None
 assert post("/api/label", {"id": "20260101-110000", "label": "meow"})[0] == 400
 assert post("/api/label", {"id": "20260109-000000", "label": "bark"})[0] == 400
 assert post("/api/label", None, raw=b"not json")[0] == 400
 assert post("/api/label", {"label": "bark"})[0] == 400
 assert post("/api/events", {"id": "20260101-110000", "label": "bark"})[0] == 404
+# sounds: the list, a sound from the catalog, one of your own, and using it as a label
+listed = json.loads(get("/api/sounds")[2])
+assert [x["id"] for x in listed["sounds"]] == ["bark", "baby_cry"] and listed["labels"][-1] == "other"
+assert listed["catalog"] == CATALOG
+st, made = post("/api/sounds", {"action": "add", "name": "Doorbell", "classes": ["Doorbell", "Nonsense"]})
+assert st == 200 and made["sound"] == {"id": "doorbell", "name": "Doorbell", "source": "general",
+                                       "enabled": True, "classes": ["Doorbell"], "threshold": 0.3}, made
+st, made = post("/api/sounds", {"action": "add", "name": "Washing machine beep"})
+assert st == 200 and made["sound"]["id"] == "washing_machine_beep" and made["sound"]["source"] == "trained"
+assert made["sound"]["enabled"] is False and "washing_machine_beep" in made["labels"]
+assert post("/api/sounds", {"action": "add", "name": "Doorbell"})[0] == 400          # already there
+assert post("/api/sounds", {"action": "add", "name": "!"})[0] == 400 and post("/api/sounds", {"action": "add", "name": "other"})[0] == 400
+assert post("/api/label", {"id": "20260101-110000", "label": "washing_machine_beep"})[1]["label"] == "washing_machine_beep"
+st, changed = post("/api/sounds", {"action": "update", "id": "baby_cry", "enabled": True, "threshold": 5})
+assert st == 200 and changed["sound"]["enabled"] is True and changed["sound"]["threshold"] == 0.99
+assert post("/api/sounds", {"action": "remove", "id": "bark"})[0] == 400            # built in
+assert post("/api/sounds", {"action": "remove", "id": "washing_machine_beep"})[0] == 200
+assert woof.read_label(folder, "20260101-110000") is None                           # its label means nothing now
+assert post("/api/sounds", {"action": "explode"})[0] == 400
+stored = sounds_mod.Sounds(woof.SOUNDS.path, CATALOG)                                # read back from the file
+assert [x["id"] for x in stored.all()] == ["bark", "baby_cry", "doorbell"] and stored.get("baby_cry")["enabled"]
+assert sounds_mod.slug("  Door bell! ") == "door_bell" and sounds_mod.slug("9 lives") == "s_9_lives" and sounds_mod.slug("!!") == ""
+woof.RECORD.clear()
+assert post("/api/record", {}) == (200, {"ok": True}) and woof.RECORD.is_set()
+woof.RECORD.clear()
+post("/api/label", {"id": "20260101-110000", "label": None})
 woof.Page.allowed = woof.INGRESS_ONLY
 assert post("/api/label", {"id": "20260101-110000", "label": "bark"})[0] == 403     # not the gateway
 assert woof.read_label(folder, "20260101-110000") is None

@@ -44,6 +44,7 @@ import torchaudio.transforms as T
 
 from event_filter import EventFilter
 from second_opinion import Judge, level_db
+from sounds import OTHER, Sounds
 
 HERE = Path(__file__).resolve().parent
 LOG = logging.getLogger("woofalytics")
@@ -61,6 +62,7 @@ def load_options() -> dict:
             "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30,
             "video_with_sound": True,
             "microphone_volume": 100, "gain_db": 0, "second_opinion": True,
+            "unknown_noise_per_day": 20,
             "confirm_hits": 3, "confirm_windows": 5, "barking_seconds": 10,
             "min_seconds_between_events": 1, "max_events_per_minute": 4}
     try:
@@ -321,13 +323,17 @@ def event_stamp(when: dt.datetime | None = None) -> str:
 
 
 def note_event(folder: Path, event: str, probability: float, direction: int | None,
-               audio_bark_at: float | None = None) -> dict:
-    """Create or update <event>.json: the strongest probability, the bark count."""
+               audio_bark_at: float | None = None, kind: str = "bark") -> dict:
+    """Create or update <event>.json: the strongest probability, the bark count.
+
+    kind is what started the event: a sound's id ("bark"), "manual" for the Record
+    button, or "unknown" for a loud sound nothing recognised. It is set once.
+    """
     path = folder / f"{event}.json"
     try:
         meta = json.loads(path.read_text())
     except (OSError, ValueError):
-        meta = {"barks": 0, "probability": 0.0, "direction": None,
+        meta = {"barks": 0, "probability": 0.0, "direction": None, "kind": kind,
                 "audio_bark_at": audio_bark_at, "bark_epoch": round(time.time(), 2)}
     meta["barks"] = int(meta.get("barks", 0)) + 1
     if probability >= float(meta.get("probability") or 0):
@@ -355,7 +361,7 @@ def list_events(folder: Path) -> list[dict]:
         ev = events.setdefault(m[1], {"id": m[1], "audio": None, "pictures": [], "videos": [],
                                       "barks": None, "probability": None, "direction": None,
                                       "audio_bark_at": None, "sound_in_video": None,
-                                      "label": None, "second_opinion": None})
+                                      "label": None, "second_opinion": None, "kind": "bark"})
         kind = m[4]
         if kind == "wav" and not m[2]:
             ev["audio"] = name
@@ -363,8 +369,10 @@ def list_events(folder: Path) -> list[dict]:
             try:
                 meta = json.loads((folder / name).read_text())
                 for key in ("barks", "probability", "direction", "audio_bark_at", "sound_in_video",
-                            "label", "second_opinion"):
+                            "second_opinion"):
                     ev[key] = meta.get(key)
+                ev["kind"] = meta.get("kind") or "bark"
+                ev["label"] = SOUNDS.normalise_label(meta.get("label"))
             except (OSError, ValueError):
                 pass
         elif m[2] and kind in ("jpg", "mp4"):
@@ -373,9 +381,12 @@ def list_events(folder: Path) -> list[dict]:
     return sorted(events.values(), key=lambda e: e["id"], reverse=True)
 
 
-# "baby_cry" is its own answer, not just "not a bark": a crying baby is the sound the
-# bundled model most often takes for a bark, and worth recognising in its own right.
-LABELS = ("bark", "baby_cry", "not_bark")
+# The sounds the App knows; every one is also a label an event can be given (plus
+# "other"). Replaced in main() by the list kept in /data; the tests point it at a
+# temporary file.
+SOUNDS = Sounds(Path("/data/sounds.json"))
+# Set by the page's "Record now" button; the listener saves a clip when it sees it.
+RECORD = threading.Event()
 
 
 def read_label(folder: Path, event: str) -> str | None:
@@ -383,16 +394,20 @@ def read_label(folder: Path, event: str) -> str | None:
         label = json.loads((folder / f"{event}.json").read_text()).get("label")
     except (OSError, ValueError, AttributeError):
         return None
-    return label if label in LABELS else None
+    return SOUNDS.normalise_label(label)
 
 
 def set_label(folder: Path, event: str, label: str | None) -> dict | None:
-    """Say what an event really was: one of LABELS, or None to take the label off.
+    """Say what an event really was: a sound's id, "other", or None to take the label off.
 
     The label is kept in the event's JSON, next to its sound clip: labelled clips are
     what the model can be retrained on. None when there is no such event.
     """
-    if not re.fullmatch(r"\d{8}-\d{6}", event or "") or label not in (*LABELS, None):
+    if label is not None:
+        label = SOUNDS.normalise_label(label)
+        if label is None:
+            return None
+    if not re.fullmatch(r"\d{8}-\d{6}", event or ""):
         return None
     path = folder / f"{event}.json"
     try:
@@ -787,6 +802,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
         else:
             LOG.warning("Second opinion is not available: %s", judge.why)
     judged: list[str] = []                  # events already given to the judge
+    unknown_limit = max(0, int(opts.get("unknown_noise_per_day", 20) or 0))
+    unknown_day, unknown_count, unknown_last = "", 0, 0.0    # at most that many a day
 
     def second_opinion(event: str, sound: bytes) -> None:
         """Ask YAMNet what the seconds around the bark were; write it into the event."""
@@ -862,6 +879,9 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
         saving_until = None
         clip_event = None        # the event whose sound clip is being collected
         judge_wait: list[list] = []          # [event, chunks still to wait]
+        background = -60.0                   # the room's usual level, dB (follows slowly)
+        loud_at = 0.0                        # when a loud, so far unexplained sound began
+        last_event_at = 0.0
         loudest = 0                          # the loudest sample since the level was last sent
         loudest_ever, listening_since, quiet_warned = 0, time.time(), False
         try:
@@ -890,6 +910,41 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                     continue
                 stereo = np.frombuffer(b"".join(block), dtype=np.int16).reshape((-1, CHANNELS)).T
                 block = []
+                # -- clips nobody asked the model for: the Record button, and a loud
+                #    sound that no sound was recognised in (examples for new sounds)
+                started = None
+                window_db = level_db(stereo.astype(np.float32) / 32768.0)
+                if saving_until is None:
+                    if RECORD.is_set():
+                        RECORD.clear()
+                        started = "manual"
+                    elif unknown_limit > 0:
+                        if window_db > background + 20 and window_db > -30 and not loud_at:
+                            loud_at = time.time()
+                        if loud_at and time.time() - loud_at >= 1.0:
+                            # a second on and still no event of a known sound: unexplained
+                            recent_event = time.time() - last_event_at < 5
+                            today = dt.date.today().isoformat()
+                            if unknown_day != today:
+                                unknown_day, unknown_count = today, 0
+                            if (not recent_event and unknown_count < unknown_limit
+                                    and time.time() - unknown_last > 60):
+                                unknown_count += 1
+                                unknown_last = time.time()
+                                started = "unknown"
+                            loud_at = 0.0
+                elif RECORD.is_set():
+                    RECORD.clear()                    # a clip is being collected already
+                if not loud_at:
+                    background += 0.005 * (window_db - background)
+                if started:
+                    event = event_stamp()
+                    note_event(clips, event, 0.0, None, round(len(history) / 100, 1), kind=started)
+                    LOG.info("%s clip %s", "Recorded on request:" if started == "manual"
+                             else "A loud sound nothing recognised:", event)
+                    saving_until, clip_event = len(history) + after, event
+                    if judge is not None and judge.available:
+                        judge_wait.append([event, 100])
                 p = det.probability(stereo)
                 if p is None:
                     continue
@@ -921,6 +976,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                     # A bark while a clip is still being collected belongs to that
                     # clip's event, so its sound and its pictures stay together.
                     event = clip_event or event_stamp()
+                    last_event_at, loud_at = time.time(), 0.0
                     note_event(clips, event, p, doa, round(len(history) / 100, 1))
                     cameras.on_bark(event)
                     if judge is not None and judge.available and event not in judged:
@@ -1009,7 +1065,11 @@ class Page(BaseHTTPRequestHandler):
                 "threshold": self.threshold,
                 "microphone": vals.get("microphone"),
                 "level": vals.get("level"),
+                "version": os.environ.get("WOOF_VERSION"),
                 "self_test": vals.get("self_test")}).encode())
+        elif path.endswith("/api/sounds") or path == "/api/sounds":
+            self._json(200, {"sounds": SOUNDS.all(), "labels": SOUNDS.labels(), "other": OTHER,
+                             "catalog": SOUNDS.catalog})
         elif path.endswith("/api/events") or path == "/api/events":
             self._send(200, "application/json", json.dumps(list_events(EVENTS)).encode())
         elif "/media/" in path or path.startswith("media/"):
@@ -1018,36 +1078,64 @@ class Page(BaseHTTPRequestHandler):
             self._send(404, "text/plain", b"not found")
 
     def do_POST(self):
-        """api/label: {"id": "<event>", "label": "bark" | "baby_cry" | "not_bark" | null}."""
+        """api/label, api/sounds and api/record -- all JSON in, JSON out."""
         # The body is taken before any answer: a reply sent while the caller is still
         # writing reaches it as a broken connection instead of the status.
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
-        raw = self.rfile.read(min(length, 2000)) if length > 0 else b""
+        raw = self.rfile.read(min(length, 4000)) if length > 0 else b""
         if self.allowed is not None and self.client_address[0] not in self.allowed:
             self._send(403, "text/plain", b"only through Home Assistant")
             return
         path = self.path.split("?")[0].rstrip("/")
-        if not (path.endswith("/api/label") or path == "/api/label"):
+        route = next((r for r in ("label", "sounds", "record") if path.endswith("/api/" + r)), None)
+        if route is None:
             self._send(404, "text/plain", b"not found")
             return
         try:
-            if not 0 < length <= 2000:
-                raise ValueError("length")
-            body = json.loads(raw)
-            event, label = body["id"], body.get("label")
-        except (ValueError, KeyError, TypeError):
-            self._send(400, "application/json", b'{"ok": false, "error": "bad request"}')
+            body = json.loads(raw) if raw else {}
+            if not isinstance(body, dict) or length > 4000:
+                raise ValueError("body")
+        except ValueError:
+            self._json(400, {"ok": False, "error": "bad request"})
             return
-        meta = set_label(EVENTS, event, label) if isinstance(event, str) else None
-        if meta is None:
-            self._send(400, "application/json", b'{"ok": false, "error": "unknown event or label"}')
+        if route == "label":
+            event, label = body.get("id"), body.get("label")
+            meta = set_label(EVENTS, event, label) if isinstance(event, str) else None
+            if meta is None:
+                self._json(400, {"ok": False, "error": "unknown event or label"})
+                return
+            LOG.info("Event %s labelled %s", event, label)
+            self._json(200, {"ok": True, "id": event, "label": meta.get("label")})
+        elif route == "record":
+            RECORD.set()
+            self._json(200, {"ok": True})
+        else:
+            self._sounds(body)
+
+    def _json(self, code: int, payload: dict) -> None:
+        self._send(code, "application/json", json.dumps(payload).encode())
+
+    def _sounds(self, body: dict) -> None:
+        """Add a sound (from the catalog or one of your own), change one, or remove one."""
+        action = body.get("action")
+        if action == "add" and isinstance(body.get("name"), str):
+            classes = body.get("classes") if isinstance(body.get("classes"), list) else []
+            sound, why = SOUNDS.add(body["name"], classes)
+        elif action == "update" and isinstance(body.get("id"), str):
+            sound, why = SOUNDS.update(body["id"], body)
+        elif action == "remove" and isinstance(body.get("id"), str):
+            done, why = SOUNDS.remove(body["id"])
+            sound = {"id": body["id"]} if done else None
+        else:
+            sound, why = None, "bad request"
+        if sound is None:
+            self._json(400, {"ok": False, "error": why})
             return
-        LOG.info("Event %s labelled %s", event, label)
-        self._send(200, "application/json",
-                   json.dumps({"ok": True, "id": event, "label": meta.get("label")}).encode())
+        LOG.info("Sounds: %s %s", action, sound.get("id"))
+        self._json(200, {"ok": True, "sound": sound, "sounds": SOUNDS.all(), "labels": SOUNDS.labels()})
 
     KINDS = {"wav": "audio/wav", "jpg": "image/jpeg", "mp4": "video/mp4", "json": "application/json"}
 
@@ -1108,6 +1196,18 @@ def main() -> None:
     opts = load_options()
     LOG.info("Starting Woofalytics (threshold %.2f)", float(opts.get("threshold", 0.88)))
     Page.threshold = detection_settings(opts)["threshold"]
+    global SOUNDS  # noqa: PLW0603 - the one list, now with YAMNet's catalog
+    catalog: list[str] = []
+    try:
+        import zipfile
+
+        with zipfile.ZipFile(HERE / "models" / "yamnet.tflite") as packed:
+            catalog = packed.read(packed.namelist()[0]).decode().splitlines()
+    except Exception as err:  # noqa: BLE001 - without it sounds are your own only
+        LOG.warning("No sound catalog: %s", err)
+    SOUNDS = Sounds(Path("/data/sounds.json"), catalog)
+    LOG.info("Sounds: %s", [f"{s['id']} ({s['source']}{'' if s['enabled'] else ', off'})"
+                            for s in SOUNDS.all()])
     det = Detector()
     mqtt = Mqtt()
     result = self_test(det, float(opts.get("threshold", 0.88)))

@@ -66,6 +66,15 @@ EVENTS = [
 ]
 
 
+SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "other"], "other": "other", "catalog": [],
+          "sounds": [
+              {"id": "bark", "name": "Dog bark", "source": "original", "enabled": True, "classes": [], "threshold": 0.3},
+              {"id": "baby_cry", "name": "Baby crying", "source": "general", "enabled": True,
+               "classes": ["Baby cry, infant cry"], "threshold": 0.3},
+              {"id": "doorbell", "name": "Doorbell", "source": "general", "enabled": True,
+               "classes": ["Doorbell"], "threshold": 0.3}]}
+
+
 # --- pictures: drawn scenes, no real camera frames --------------------------------------
 def scene(kind: str) -> str:
     """An SVG 'camera picture': a yard with a dog, or a gate at night."""
@@ -222,8 +231,10 @@ def events_html() -> str:
     stub = f"""<script>
 const SAMPLE = {{'api/bark': {{bark_probability: 0.07, threshold: 0.88,
   microphone: {json.dumps(STATES['sensor.woofalytics_microphone'][0])}, self_test: 'found 17/17 barks, 0 false alarms'}},
-  'api/events': {json.dumps(EVENTS)}}};
+  'api/events': {json.dumps(EVENTS)},
+  'api/sounds': {json.dumps(SOUNDS)}}};
 window.fetch = async url => ({{json: async () => SAMPLE[url]}});
+try {{ localStorage.setItem('woof-lang', 'en'); localStorage.setItem('woof-tab', 'events'); }} catch (e) {{}}
 const PICS = {json.dumps(pics)};
 setInterval(() => {{                       // drawn pictures instead of camera files
   document.querySelectorAll('figure img, figure video').forEach(m => {{

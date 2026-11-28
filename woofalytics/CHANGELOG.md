@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0
+- **Sounds are a list, not code.** The page's new Sounds tab shows the sounds the App
+  knows and adds new ones: any of the general model's 521 sounds, or a sound of your own
+  by name. Every sound is a label; the label "Not a bark" became "Something else".
+- **Record now** keeps the last seconds and the next ones as an event, and a loud sound
+  nothing recognised is saved too (`unknown_noise_per_day`, default 20, 0 = off) - both
+  are how examples of a new sound are collected.
+- The page has tabs (Live, Events, Sounds, Status), a filter by label, and three
+  languages: English, Hebrew (right to left) and Russian, following the browser.
+- New sounds are not detected live yet: this version collects and labels. Detection by
+  the general model and learning from the labels come next.
+
 ## 0.8.0
 - **Input level**: a new sensor shows how loud the microphone is, and the log warns when
   it is too quiet for the model (it was trained on sound near full scale; a microphone

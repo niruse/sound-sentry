@@ -16,6 +16,10 @@ RUN pip install --no-cache-dir "imageio-ffmpeg>=0.5,<0.7"
 # LiteRT (TensorFlow Lite) runs YAMNet for the "second opinion". numpy stays below 2 for torch.
 RUN pip install --no-cache-dir "ai-edge-litert==2.4.1" "numpy<2"
 
+# The Supervisor passes the App's version to the build; the page shows it.
+ARG BUILD_VERSION=dev
+ENV WOOF_VERSION=$BUILD_VERSION
+
 COPY rootfs /
 ENV PYTHONUNBUFFERED=1 MPLBACKEND=Agg
 WORKDIR /opt/woofalytics
