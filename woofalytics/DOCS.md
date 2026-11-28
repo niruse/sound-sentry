@@ -104,6 +104,18 @@ Every event is captured at its first bark; `camera_cooldown_seconds` (default 30
 only limits further captures while the same event goes on, so a barking fit does
 not fill the disk.
 
+## Privacy and security
+- Sound clips, pictures and videos are saved in Home Assistant's media folder
+  (`/media/woofalytics`), which is served only to a logged-in user. Nothing is written to
+  `config/www` (the folder Home Assistant serves at `/local/` without a login).
+- The App's page is reachable only through Home Assistant (ingress): it has no port on
+  your network and refuses every caller except the ingress gateway.
+- Nothing leaves your machine: the model runs locally and no file is uploaded.
+- The **Last bark picture** is also kept on your MQTT broker (a retained message), so
+  whoever can sign in to the broker can see the last picture.
+- Whoever can open the media folder another way (the Samba or SSH App, a backup) can
+  read the files. Lower `keep_events` to keep less.
+
 ## Options
 - `device`: part of the microphone's name to use. Empty (default): the first
   microphone found.

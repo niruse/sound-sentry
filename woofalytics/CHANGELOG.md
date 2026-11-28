@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+- The App's page (and with it the recordings) answers only Home Assistant's ingress
+  gateway. Before, another App on the same machine could read it without a login.
+
 ## 0.6.0
 - The bark plays with the video: each camera video gets the microphone's sound,
   lined up in time (`video_with_sound`, on by default). The sound clip is

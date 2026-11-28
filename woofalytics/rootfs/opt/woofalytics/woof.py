@@ -788,8 +788,15 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
 
 # -- the web page (ingress) -------------------------------------------------------------------
 
+# Home Assistant's ingress gateway. The page shows recordings of the home, so it answers
+# nobody else: every App on the machine shares the internal network and could otherwise
+# read them with no login. Ingress itself only forwards requests of a logged-in user.
+INGRESS_ONLY = frozenset({"172.30.32.2"})
+
+
 class Page(BaseHTTPRequestHandler):
     threshold = 0.88            # set in main(), shown as the line on the page's bar
+    allowed: frozenset | None = INGRESS_ONLY     # None = anyone (the tests)
 
     def log_message(self, *args):   # quiet: the page polls every 2 s
         pass
@@ -801,6 +808,9 @@ class Page(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.allowed is not None and self.client_address[0] not in self.allowed:
+            self._send(403, "text/plain", b"only through Home Assistant")
+            return
         path = self.path.split("?")[0].rstrip("/")
         if path in ("", "/index.html"):
             self._send(200, "text/html", (HERE / "html" / "main.html").read_bytes())

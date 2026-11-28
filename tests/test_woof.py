@@ -166,6 +166,7 @@ print("cameras ok")
 
 # -- the web page: events list and files, over real HTTP
 woof.EVENTS = folder
+assert woof.Page.allowed == {"172.30.32.2"}            # the default: Home Assistant ingress only
 srv = ThreadingHTTPServer(("127.0.0.1", 0), woof.Page)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -181,6 +182,9 @@ def get(path, headers=None):
 
 
 import json  # noqa: E402
+for path in ("/", "/api/events", "/api/bark", "/media/20260101-110000_yard_cam_3_110001.mp4"):
+    assert get(path)[0] == 403, path                    # this test is not the ingress gateway
+woof.Page.allowed = frozenset({"127.0.0.1"})
 st, hd, body = get("/api/events")
 assert st == 200 and [e["id"] for e in json.loads(body)] == ["20260102-090000", "20260101-110000"]
 st, hd, body = get("/media/20260101-110000_yard_cam_3_110001.mp4")
