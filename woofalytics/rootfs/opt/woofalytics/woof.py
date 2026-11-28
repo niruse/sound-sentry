@@ -343,14 +343,16 @@ def list_events(folder: Path) -> list[dict]:
             continue
         ev = events.setdefault(m[1], {"id": m[1], "audio": None, "pictures": [], "videos": [],
                                       "barks": None, "probability": None, "direction": None,
-                                      "audio_bark_at": None, "sound_in_video": None})
+                                      "audio_bark_at": None, "sound_in_video": None,
+                                      "label": None})
         kind = m[4]
         if kind == "wav" and not m[2]:
             ev["audio"] = name
         elif kind == "json" and not m[2]:
             try:
                 meta = json.loads((folder / name).read_text())
-                for key in ("barks", "probability", "direction", "audio_bark_at", "sound_in_video"):
+                for key in ("barks", "probability", "direction", "audio_bark_at", "sound_in_video",
+                            "label"):
                     ev[key] = meta.get(key)
             except (OSError, ValueError):
                 pass
@@ -360,8 +362,59 @@ def list_events(folder: Path) -> list[dict]:
     return sorted(events.values(), key=lambda e: e["id"], reverse=True)
 
 
+LABELS = ("bark", "not_bark")
+
+
+def read_label(folder: Path, event: str) -> str | None:
+    try:
+        label = json.loads((folder / f"{event}.json").read_text()).get("label")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return label if label in LABELS else None
+
+
+def set_label(folder: Path, event: str, label: str | None) -> dict | None:
+    """Say what an event really was: "bark", "not_bark", or None to take the label off.
+
+    The label is kept in the event's JSON, next to its sound clip: labelled clips are
+    what the model can be retrained on. None when there is no such event.
+    """
+    if not re.fullmatch(r"\d{8}-\d{6}", event or "") or label not in (*LABELS, None):
+        return None
+    path = folder / f"{event}.json"
+    try:
+        known = path.is_file() or (folder / f"{event}.wav").is_file()
+    except OSError:
+        known = False
+    if not known:
+        return None
+    try:
+        meta = json.loads(path.read_text())
+        if not isinstance(meta, dict):
+            meta = {}
+    except (OSError, ValueError):
+        meta = {}
+    if label is None:
+        meta.pop("label", None)
+        meta.pop("labelled_at", None)
+    else:
+        meta["label"] = label
+        meta["labelled_at"] = round(time.time())
+    try:
+        path.write_text(json.dumps(meta))
+    except OSError as err:
+        LOG.warning("Cannot write %s: %s", path, err)
+        return None
+    return meta
+
+
 def prune_events(folder: Path, keep: int) -> int:
-    """Keep the newest `keep` events with all their files (0 = keep everything)."""
+    """Keep the newest `keep` events with all their files (0 = keep everything).
+
+    A labelled event is never thrown away whole: once it is older than that, its
+    pictures and videos go but its sound clip and its JSON stay, because a clip
+    someone labelled is training data. Returns how many events were removed whole.
+    """
     if keep <= 0:
         return 0
     try:
@@ -370,14 +423,18 @@ def prune_events(folder: Path, keep: int) -> int:
         return 0
     ids = sorted({m[1] for m in map(EVENT_RE.match, names) if m}, reverse=True)
     old = set(ids[keep:])
+    labelled = {event for event in old if read_label(folder, event)}
     for name in names:
         m = EVENT_RE.match(name)
-        if m and m[1] in old:
-            try:
-                (folder / name).unlink()
-            except OSError:
-                pass
-    return len(old)
+        if not m or m[1] not in old:
+            continue
+        if m[1] in labelled and not m[2]:        # the clip and the JSON of a labelled event
+            continue
+        try:
+            (folder / name).unlink()
+        except OSError:
+            pass
+    return len(old - labelled)
 
 
 # -- the microphone's sound inside the cameras' videos --------------------------------------
@@ -830,6 +887,32 @@ class Page(BaseHTTPRequestHandler):
             self._file(path.rsplit("media/", 1)[1])
         else:
             self._send(404, "text/plain", b"not found")
+
+    def do_POST(self):
+        """api/label: {"id": "<event>", "label": "bark" | "not_bark" | null}."""
+        if self.allowed is not None and self.client_address[0] not in self.allowed:
+            self._send(403, "text/plain", b"only through Home Assistant")
+            return
+        path = self.path.split("?")[0].rstrip("/")
+        if not (path.endswith("/api/label") or path == "/api/label"):
+            self._send(404, "text/plain", b"not found")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 2000:
+                raise ValueError("length")
+            body = json.loads(self.rfile.read(length))
+            event, label = body["id"], body.get("label")
+        except (ValueError, KeyError, TypeError):
+            self._send(400, "application/json", b'{"ok": false, "error": "bad request"}')
+            return
+        meta = set_label(EVENTS, event, label) if isinstance(event, str) else None
+        if meta is None:
+            self._send(400, "application/json", b'{"ok": false, "error": "unknown event or label"}')
+            return
+        LOG.info("Event %s labelled %s", event, label)
+        self._send(200, "application/json",
+                   json.dumps({"ok": True, "id": event, "label": meta.get("label")}).encode())
 
     KINDS = {"wav": "audio/wav", "jpg": "image/jpeg", "mp4": "video/mp4", "json": "application/json"}
 

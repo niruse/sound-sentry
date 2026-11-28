@@ -85,7 +85,8 @@ belongs to it is saved together in the media folder `woofalytics` (Media → My 
 - `<event>.wav` — the sound, 15 s before the bark and 15 s after (`save_clips`);
 - `<event>_<camera>_<time>.jpg` — a picture from each chosen camera;
 - `<event>_<camera>_<time>.mp4` — a video from each camera, when recording is on;
-- `<event>.json` — probability, direction, how many barks the event holds.
+- `<event>.json` — probability, direction, how many barks the event holds, and your
+  label once you give one.
 
 Barks that follow while the sound clip is still being collected join the same
 event, so a barking fit is one event with several pictures, not ten events.
@@ -137,6 +138,25 @@ The defaults are the original Woofalytics values. The bundled model was trained 
 its author's own recordings, so other dogs, rooms and microphones often need a
 lower threshold: watch **Bark probability** during a few real barks, then choose.
 The log prints the values in use at start (`Detection: {...}`).
+
+## Teaching it your sounds
+The bundled model was trained on a handful of recordings of its author's dog. In another
+home it can take other sharp sounds for a bark — a crying baby, for one. What fixes that
+is training it on recordings from your home, and those need someone to say what each was.
+
+On the App's page every event has two buttons, **Bark** and **Not a bark**. Press the
+right one after listening (press it again to take the answer off). The answer is written
+into the event's JSON (`"label": "bark"` or `"not_bark"`) next to its sound clip.
+
+- A labelled clip is kept: when the event gets older than `keep_events`, its pictures and
+  videos are removed but the sound clip and its JSON stay. They are about 5–8 MB each.
+- "Not a bark" clips matter as much as barks: they are what teaches the model to stay
+  quiet for the baby or the door.
+- A few dozen of each is a sensible amount before retraining.
+
+Retraining itself is not part of the App yet. The original project's notebook
+(`notebooks/woofalytics-model.ipynb`, see [docs/original](https://github.com/niruse/woofalytics-addon/blob/main/docs/original/README.md))
+does it on a computer, from clips and a list of where the barks are.
 
 ## Cameras
 List Home Assistant camera entities in `cameras` (for example `camera.front_gate`,

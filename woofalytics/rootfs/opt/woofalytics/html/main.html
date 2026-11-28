@@ -34,6 +34,13 @@
   figure img, figure video { width:100%; border-radius:10px; display:block; background:#000; }
   figcaption { font-size:12px; color:var(--muted); margin-top:4px; }
   .empty { text-align:center; color:var(--muted); padding:26px 10px; }
+  .labels { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px;
+            padding-top:10px; border-top:1px solid var(--line); }
+  .labels button { font:inherit; font-size:13px; padding:6px 14px; border-radius:999px; cursor:pointer;
+                   border:1px solid var(--line); background:transparent; color:var(--text); }
+  .labels button.on.bark { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .labels button.on.not_bark { background:var(--warn); border-color:var(--warn); color:#fff; }
+  .labels button:disabled { opacity:.5; cursor:default; }
 </style>
 </head>
 <body>
@@ -77,16 +84,55 @@
     } catch (e) { /* the App is restarting */ }
   }
 
+  // What the event really was. The answer is kept with the clip: labelled clips are
+  // what the model can be retrained on, so they are not removed with old events.
+  const LABELS = [['bark', 'Bark'], ['not_bark', 'Not a bark']];
+  function labelRow(ev) {
+    const row = el('div', 'labels');
+    row.append(el('span', 'muted', 'What was it?'));
+    const buttons = LABELS.map(([value, text]) => {
+      const b = el('button', value + (ev.label === value ? ' on' : ''), text);
+      b.type = 'button';
+      b.addEventListener('click', async () => {
+        const want = ev.label === value ? null : value;      // a second click takes it off
+        buttons.forEach(x => { x.disabled = true; });
+        try {
+          const r = await fetch('api/label', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                              body: JSON.stringify({id: ev.id, label: want})});
+          const j = await r.json();
+          if (j.ok) {
+            ev.label = j.label || null;
+            buttons.forEach((x, i) => x.classList.toggle('on', LABELS[i][0] === ev.label));
+            shown = JSON.stringify(current);                 // same list: no redraw, players go on
+            counts();
+          }
+        } catch (e) { /* left as it was */ }
+        buttons.forEach(x => { x.disabled = false; });
+      });
+      return b;
+    });
+    row.append(...buttons);
+    return row;
+  }
+  function counts() {
+    const barks = current.filter(e => e.label === 'bark').length;
+    const nots = current.filter(e => e.label === 'not_bark').length;
+    document.getElementById('count').textContent = !current.length ? ''
+      : '(' + current.length + ')' + (barks + nots ? ' · labelled: ' + barks + ' bark, ' + nots + ' not' : '');
+  }
+
   let shown = '';
+  let current = [];
   async function events() {
     let list;
     try { list = await (await fetch('api/events')).json(); } catch (e) { return; }
     const key = JSON.stringify(list);
     if (key === shown) return;            // nothing new: leave players alone
     shown = key;
+    current = list;
     const box = document.getElementById('events');
     box.replaceChildren();
-    document.getElementById('count').textContent = list.length ? '(' + list.length + ')' : '';
+    counts();
     if (!list.length) {
       box.append(el('div', 'card empty', 'No bark yet. Events appear here with their sound, pictures and videos.'));
       return;
@@ -127,6 +173,7 @@
         }
         card.append(grid);
       }
+      card.append(labelRow(ev));
       box.append(card);
     }
   }

@@ -107,6 +107,37 @@ if exe:
 else:
     print("video sound: ffmpeg not installed here, only the arithmetic was checked")
 
+# -- labels: what an event really was, kept with its clip
+lab = pathlib.Path(tempfile.mkdtemp())
+for ev in ("20260201-100000", "20260201-110000", "20260201-120000", "20260201-130000"):
+    (lab / f"{ev}.wav").write_bytes(b"RIFF")
+    (lab / f"{ev}_gate_cam_100001.jpg").write_bytes(b"jpg")
+    (lab / f"{ev}_gate_cam_100001.mp4").write_bytes(b"mp4")
+woof.note_event(lab, "20260201-100000", 0.9, 90, 15.0)
+assert woof.set_label(lab, "20260201-100000", "bark")["label"] == "bark"
+assert woof.set_label(lab, "20260201-110000", "not_bark")["label"] == "not_bark"   # no JSON yet: made
+assert woof.read_label(lab, "20260201-100000") == "bark" and woof.read_label(lab, "20260201-120000") is None
+assert woof.set_label(lab, "20260201-100000", "meow") is None          # not a label
+assert woof.set_label(lab, "20260209-999999", "bark") is None          # no such event
+assert woof.set_label(lab, "../20260201-100000", "bark") is None       # not an event name
+kept = json_mod = __import__("json").loads((lab / "20260201-100000.json").read_text())
+assert kept["probability"] == 0.9 and kept["label"] == "bark" and kept["labelled_at"] > 0
+labelled = {e["id"]: e["label"] for e in woof.list_events(lab)}
+assert labelled == {"20260201-130000": None, "20260201-120000": None,
+                    "20260201-110000": "not_bark", "20260201-100000": "bark"}, labelled
+assert "label" not in woof.set_label(lab, "20260201-110000", None)     # taken off again
+assert woof.set_label(lab, "20260201-110000", "not_bark")["label"] == "not_bark"
+woof.set_label(lab, "20260201-120000", None)                            # unlabelled, has a JSON now
+# keep the newest 1: 130000 stays whole, 120000 (unlabelled) goes, the two labelled keep clip + JSON
+assert woof.prune_events(lab, 1) == 1
+left = sorted(f.name for f in lab.iterdir())
+assert left == ["20260201-100000.json", "20260201-100000.wav",
+                "20260201-110000.json", "20260201-110000.wav",
+                "20260201-130000.wav", "20260201-130000_gate_cam_100001.jpg",
+                "20260201-130000_gate_cam_100001.mp4"], left
+assert woof.prune_events(lab, 1) == 0                                   # nothing more to remove
+print("labels ok")
+
 # -- Range header
 assert woof.parse_range(None, 10) == (0, 9, False)
 assert woof.parse_range("bytes=2-5", 10) == (2, 5, True)
@@ -200,5 +231,29 @@ st, hd, body = get("/")
 assert st == 200 and b"Bark events" in body
 st, hd, body = get("/api/bark")
 assert st == 200 and "threshold" in json.loads(body)
+
+
+def post(path, payload, raw=None):
+    data = raw if raw is not None else json.dumps(payload).encode()
+    req = urllib.request.Request(base + path, data=data, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+assert post("/api/label", {"id": "20260101-110000", "label": "not_bark"}) == (
+    200, {"ok": True, "id": "20260101-110000", "label": "not_bark"})
+assert [e["label"] for e in json.loads(get("/api/events")[2]) if e["id"] == "20260101-110000"] == ["not_bark"]
+assert post("/api/label", {"id": "20260101-110000", "label": None})[1]["label"] is None
+assert post("/api/label", {"id": "20260101-110000", "label": "meow"})[0] == 400
+assert post("/api/label", {"id": "20260109-000000", "label": "bark"})[0] == 400
+assert post("/api/label", None, raw=b"not json")[0] == 400
+assert post("/api/label", {"label": "bark"})[0] == 400
+assert post("/api/events", {"id": "20260101-110000", "label": "bark"})[0] == 404
+woof.Page.allowed = woof.INGRESS_ONLY
+assert post("/api/label", {"id": "20260101-110000", "label": "bark"})[0] == 403     # not the gateway
+assert woof.read_label(folder, "20260101-110000") is None
 srv.shutdown()
 print("web ok")

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+- Label events on the App's page: **Bark** or **Not a bark**. The answer is kept with
+  the sound clip, and a labelled clip is not removed with old events (its pictures and
+  videos are), so the clips add up to a set the model can be retrained on.
+
 ## 0.6.2
 - Docs: the microphone — the original author's explanation of the Andrea array, how the
   direction reads, and what to expect from other microphones.
