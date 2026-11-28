@@ -63,7 +63,7 @@ assert [e["id"] for e in evs] == ["20260102-090000", "20260101-110000", "2026010
 mid = evs[1]
 assert mid["audio"] == "20260101-110000.wav" and mid["barks"] == 3 and mid["direction"] == 80
 assert [(p["camera"], p["at"]) for p in mid["pictures"]] == [
-    ("yard_cam_3", "110001"), ("yard_cam_3", "110020"), ("gate_cam", "110001")], mid["pictures"]
+    ("gate_cam", "110001"), ("yard_cam_3", "110001"), ("yard_cam_3", "110020")], mid["pictures"]
 assert [v["file"] for v in mid["videos"]] == ["20260101-110000_yard_cam_3_110001.mp4"]
 assert evs[0]["pictures"] == [] and evs[0]["probability"] is None
 assert not woof.EVENT_RE.match("../etc/passwd") and not woof.EVENT_RE.match("20260101-110000_a/b_110001.jpg")
