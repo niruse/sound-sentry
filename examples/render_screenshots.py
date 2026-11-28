@@ -238,7 +238,9 @@ const SAMPLE = {{'api/bark': {{bark_probability: 0.07, threshold: 0.88,
   microphone: {json.dumps(STATES['sensor.sound_sentry_microphone'][0])}, self_test: 'found 17/17 barks, 0 false alarms'}},
   'api/events': {json.dumps(EVENTS)},
   'api/sounds': {json.dumps(SOUNDS)}}};
-window.fetch = async url => ({{json: async () => SAMPLE[url]}});
+const WAVE = {{seconds: 30, peak_db: -9.5, peaks: Array.from({{length: 240}}, (_, i) =>
+  Math.min(1, 0.04 + 0.03 * Math.abs(Math.sin(i * 1.7)) + ([118, 122, 127, 131, 140].some(b => Math.abs(i - b) < 2) ? 0.5 + 0.5 * Math.abs(Math.sin(i)) : 0)))}};
+window.fetch = async url => ({{json: async () => url.includes('wave=1') ? WAVE : SAMPLE[url]}});
 try {{ localStorage.setItem('sentry-lang', 'en'); localStorage.setItem('sentry-tab', 'events'); }} catch (e) {{}}
 const PICS = {json.dumps(pics)};
 setInterval(() => {{                       // drawn pictures instead of camera files

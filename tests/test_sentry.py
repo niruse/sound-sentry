@@ -517,6 +517,22 @@ assert peak_of(sentry.loud_wav(wav_of([0, 10, -20]))) == 800                    
 loud_already = wav_of([0, 30000, -100])
 assert sentry.loud_wav(loud_already) == loud_already and sentry.loud_wav(wav_of([0, 0])) == wav_of([0, 0])
 assert sentry.loud_wav(b"not a wav") == b"not a wav" and sentry.loud_wav(wav_of([1, 2], 1)) == wav_of([1, 2], 1)
+# -- the wave of a clip, for drawing
+ramp = wav_of([0, 0, 100, -100, 1000, -500, 0, 0])
+shape = sentry.wave_shape(ramp, points=4)
+assert shape == {"seconds": 0.0, "peak_db": -30.3, "peaks": [0.0, 0.1, 1.0, 0.0]}, shape
+assert len(sentry.wave_shape(wav_of(list(range(1000))))["peaks"]) == 240
+assert len(sentry.wave_shape(wav_of([5, 6, 7]))["peaks"]) == 3            # fewer samples than points
+assert sentry.wave_shape(wav_of([0, 0]))["peaks"] == [0.0, 0.0]            # silence
+assert sentry.wave_shape(b"nonsense") is None and sentry.wave_shape(wav_of([1, 2], 1)) is None
+levels_state = sentry.State()
+one_mic = {"id": "main", "name": "", "first": True}
+for value in ["-40", "-30", "bad", "-20"]:
+    levels_state.mic(one_mic, "level", value)
+assert levels_state.mic_rows()[0]["levels"] == [-40.0, -30.0, -20.0]
+for value in range(300):
+    levels_state.mic(one_mic, "level", str(-value))
+assert len(levels_state.mic_rows()[0]["levels"]) == 150 and levels_state.mic_rows()[0]["levels"][-1] == -299.0
 print("range ok")
 
 

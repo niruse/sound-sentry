@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0
+- **Sound waves.** Every event shows the wave of its clip, with a line at the moment the
+  App reacted to and a moving line while it plays; tap the wave to play from there.
+- The Live tab has a graph of the input level over the last 5 minutes.
+- **Explanations.** Every tab opens with "What am I looking at?" - a short explanation of
+  what is on it, in the page's language.
+
 ## 0.15.2
 - Fixed: labelling an event threw the page back to the top and stopped whatever was
   playing. The events list is no longer redrawn: a label changes only its own row of

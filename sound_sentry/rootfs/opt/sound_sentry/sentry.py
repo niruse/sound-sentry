@@ -331,7 +331,13 @@ class State:
 
     def mic(self, mic: dict, key: str, value) -> None:
         with self.lock:
-            self.mics.setdefault(mic["id"], {"name": mic["name"], "probs": []})[key] = value
+            row = self.mics.setdefault(mic["id"], {"name": mic["name"], "probs": []})
+            row[key] = value
+            if key == "level":                     # one every 2 s: 150 = the last 5 minutes
+                try:
+                    row["levels"] = (row.get("levels") or [])[-149:] + [float(value)]
+                except (TypeError, ValueError):
+                    pass
 
     def add_prob(self, mic: dict, p: float) -> float:
         """Note one window's bark probability; gives the highest of the last 2 seconds."""
@@ -346,6 +352,7 @@ class State:
         with self.lock:
             return [{"id": ident, "name": row.get("name"), "microphone": row.get("microphone"),
                      "level": row.get("level"), "work_ms": row.get("work_ms"),
+                     "levels": list(row.get("levels") or []),
                      "bark_probability": max(row["probs"][-16:]) if row.get("probs") else 0}
                     for ident, row in self.mics.items()]
 
@@ -1410,7 +1417,19 @@ class Page(BaseHTTPRequestHandler):
         elif path.endswith("/api/events") or path == "/api/events":
             self._send(200, "application/json", json.dumps(list_events(EVENTS)).encode())
         elif "/media/" in path or path.startswith("media/"):
-            self._file(path.rsplit("media/", 1)[1], loud="loud=1" in self.path.partition("?")[2])
+            name, query = path.rsplit("media/", 1)[1], self.path.partition("?")[2]
+            if "wave=1" in query:
+                m = EVENT_RE.match(name)
+                clip = EVENTS / name
+                shape = None
+                if m and m[4] == "wav" and clip.is_file():
+                    try:
+                        shape = clip_wave(clip)
+                    except OSError:
+                        shape = None
+                self._json(200 if shape else 404, shape or {"ok": False})
+            else:
+                self._file(name, loud="loud=1" in query)
         else:
             self._send(404, "text/plain", b"not found")
 
@@ -1574,6 +1593,52 @@ def loud_wav(data: bytes) -> bytes:
         wf.setparams(params)
         wf.writeframes(louder.tobytes())
     return out.getvalue()
+
+
+def wave_shape(data: bytes, points: int = 240) -> dict | None:
+    """The outline of a sound clip, for drawing its wave: `points` heights from 0 to 1.
+
+    Each height is the loudest moment of its slice of the clip, against the loudest
+    of the whole clip - so a quiet recording still shows its shape. None when the
+    data is not a 16-bit PCM wav.
+    """
+    import io as _io
+    try:
+        with wave.open(_io.BytesIO(data), "rb") as wf:
+            if wf.getsampwidth() != 2:
+                return None
+            channels, rate, frames = wf.getnchannels(), wf.getframerate(), wf.getnframes()
+            samples = np.frombuffer(wf.readframes(frames), dtype=np.int16)
+    except (wave.Error, EOFError, ValueError):
+        return None
+    if not samples.size or not rate:
+        return None
+    loud = np.abs(samples.reshape((-1, channels)).astype(np.int32)).max(axis=1)
+    points = max(1, min(points, loud.size))
+    edges = np.linspace(0, loud.size, points + 1).astype(int)
+    heights = np.array([loud[a:b].max() if b > a else 0 for a, b in zip(edges[:-1], edges[1:])], dtype=np.float64)
+    top = float(heights.max())
+    return {"seconds": round(loud.size / rate, 2),
+            "peak_db": round(20 * float(np.log10(max(top, 1.0) / 32768.0)), 1),
+            "peaks": [round(float(h) / top, 3) if top else 0.0 for h in heights]}
+
+
+_WAVES: dict[str, tuple[float, dict | None]] = {}
+
+
+def clip_wave(path: Path) -> dict | None:
+    """wave_shape of a file, remembered (a shape is small; the last 200 are kept)."""
+    stamp = path.stat().st_mtime
+    with _LOUD_LOCK:
+        kept = _WAVES.get(path.name)
+        if kept and kept[0] == stamp:
+            return kept[1]
+    shape = wave_shape(path.read_bytes())
+    with _LOUD_LOCK:
+        _WAVES[path.name] = (stamp, shape)
+        for old in list(_WAVES)[:-200]:
+            del _WAVES[old]
+    return shape
 
 
 def loud_clip(path: Path) -> bytes:

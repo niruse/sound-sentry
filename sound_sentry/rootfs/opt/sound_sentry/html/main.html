@@ -41,6 +41,11 @@
   .pill { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
   .pill.kind { border-color:var(--warn); color:var(--warn); }
   audio { width:100%; margin-bottom:10px; }
+  canvas.wave { width:100%; height:64px; display:block; margin-bottom:6px; border-radius:8px; background:var(--bg); cursor:pointer; }
+  canvas.levels { width:100%; height:120px; display:block; border-radius:8px; background:var(--bg); }
+  details.help { margin-bottom:12px; border:1px dashed var(--line); border-radius:12px; padding:8px 12px; }
+  details.help summary { cursor:pointer; color:var(--accent); font-size:14px; }
+  details.help div { white-space:pre-line; color:var(--muted); font-size:13.5px; margin-top:8px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; margin-top:10px; }
   figure { margin:0; }
   figure img, figure video { width:100%; border-radius:10px; display:block; background:#000; }
@@ -89,14 +94,21 @@
   <nav id="tabs"></nav>
 
   <section id="tab-live">
+    <details class="help"><summary data-t="helpTitle"></summary><div data-t="helpLive"></div></details>
     <div class="card now">
       <div class="big" id="prob">–</div>
       <div class="bar"><i id="fill"></i><b id="mark"></b></div>
+    </div>
+    <div class="card">
+      <h2 data-t="levelsTitle"></h2>
+      <canvas class="levels" id="levels"></canvas>
+      <div class="muted" data-t="levelsNote" style="margin-top:6px"></div>
     </div>
     <div class="card"><dl id="live-facts"></dl></div>
   </section>
 
   <section id="tab-events">
+    <details class="help"><summary data-t="helpTitle"></summary><div data-t="helpEvents"></div></details>
     <div class="row" style="margin-bottom:12px">
       <span class="muted grow" id="count"></span>
       <select id="filter" aria-label="Filter"></select>
@@ -107,6 +119,7 @@
   </section>
 
   <section id="tab-sounds">
+    <details class="help"><summary data-t="helpTitle"></summary><div data-t="helpSounds"></div></details>
     <div class="card">
       <h2 data-t="soundsTitle"></h2>
       <div class="muted" data-t="soundsIntro" style="margin-bottom:6px"></div>
@@ -127,6 +140,7 @@
   </section>
 
   <section id="tab-status">
+    <details class="help"><summary data-t="helpTitle"></summary><div data-t="helpStatus"></div></details>
     <div class="card"><dl id="status-facts"></dl></div>
   </section>
 </main>
@@ -155,6 +169,14 @@
       stReady:(a, p, n) => `Learned from ${p} clips of it and ${n} of other things; right ${a}% of the time in its own check. It is listened for when switched on.`,
       stWeak:(a) => `Learned, but right only ${a}% of the time in its own check, so it is not listened for yet. Label more clips.`,
       otherSound:'Another sound…',
+      waveTip:'The clip\'s wave. The orange line is the moment it reacted to. Tap to play from there.',
+      levelsTitle:'Input level, last 5 minutes',
+      levelsNote:'0 dB is the loudest the microphone can record; a quiet room is around -50. A sound has to stand out from the room to be judged.',
+      helpTitle:'What am I looking at?',
+      helpLive:'The big number is how sure the bark model is right now (the highest of the last two seconds). The red line on the bar is the threshold a bark has to pass.\n\nInput level is how loud the microphone hears, in dB below full scale: 0 is the loudest possible, -30 is quiet, -50 is a silent room. The graph shows the last 5 minutes, the newest at the right.',
+      helpEvents:'An event is kept every time a sound is recognised, when you press Record now, and when something loud happens that nothing recognised. It holds the sound clip, and the pictures and videos the cameras took.\n\nThe wave shows the whole clip. The orange line is the moment the App reacted to; tap anywhere on the wave to play from there. Clips are played louder than they were recorded.\n\nSecond opinion is what the general model heard in those seconds. It is only shown; it decides nothing.\n\nWhat was it? Your answer is what the App learns from. Tap the sound, or Another sound… for one that is not in your list. A second tap takes the label off.',
+      helpSounds:'There are three kinds of sound.\n- The dog bark has a model of its own.\n- Sounds from the general model\'s list (521 of them) work as soon as you add them.\n- A sound of your own, by any name, is learned from your labels: at least 8 events labelled as it and 8 as anything else.\n\n"on" means the App listens for the sound and Home Assistant gets a sensor for it. A sound that is off is still a label you can give.\n\nCameras: which cameras take a picture, or a video, when this sound is heard.',
+      helpStatus:'Microphone: the device being listened to, and how loud it hears.\n\nBark model, per 80 ms of sound: how long the model works on each piece of sound. A few milliseconds is normal.\n\nSelf-test: at every start the bark model is run on a recording with 17 known barks.\n\nEvents kept: beyond the number set in the options the oldest are removed. Clips you labelled are kept, because the App learns from them.',
       errName:'The name needs at least two letters or digits.', errExists:'A sound with this name already exists.',
       errNoSound:'This sound is no longer in the list.', errChange:'This change is not possible.',
       errLabel:'This event or label is not known any more. Reload the page.', errRequest:'The request was not understood.',
@@ -187,6 +209,14 @@
       stReady:(a, p, n) => `נלמד מ-${p} קליפים שלו ו-${n} של דברים אחרים; צודק ב-${a}% מהמקרים בבדיקה העצמית. כשהוא פעיל, מאזינים לו.`,
       stWeak:(a) => `נלמד, אבל צודק רק ב-${a}% מהמקרים בבדיקה העצמית, ולכן עוד לא מאזינים לו. תייג עוד קליפים.`,
       otherSound:'קול אחר…',
+      waveTip:'גל הקול של הקליפ. הקו הכתום הוא הרגע שזוהה. הקש כדי לנגן משם.',
+      levelsTitle:'עוצמת קלט, 5 הדקות האחרונות',
+      levelsNote:'0 dB הוא הכי חזק שהמיקרופון יכול להקליט; חדר שקט נמצא סביב 50-. קול צריך לבלוט מעל רעש החדר כדי להיבדק.',
+      helpTitle:'מה אני רואה כאן?',
+      helpLive:'המספר הגדול הוא כמה מודל הנביחות בטוח כרגע (הגבוה ביותר בשתי השניות האחרונות). הקו האדום על הפס הוא הסף שנביחה צריכה לעבור.\n\nעוצמת קלט היא כמה חזק המיקרופון שומע, ב-dB מתחת למקסימום: 0 הוא הכי חזק שאפשר, 30- זה שקט, 50- זה חדר דומם. הגרף מציג את 5 הדקות האחרונות, החדש ביותר מימין.',
+      helpEvents:'אירוע נשמר בכל פעם שקול מזוהה, כשלוחצים "הקלט עכשיו", וכשקורה משהו חזק ששום דבר לא זיהה. הוא כולל את קליפ הקול ואת התמונות והסרטונים שהמצלמות צילמו.\n\nהגל מציג את כל הקליפ. הקו הכתום הוא הרגע שהתוסף הגיב אליו; הקשה על הגל מנגנת מהנקודה שהקשת. הקליפים מנוגנים חזק יותר ממה שהוקלטו.\n\n"דעה שנייה" היא מה שהמודל הכללי שמע באותן שניות. היא רק מוצגת ולא מחליטה כלום.\n\n"מה זה היה?" התשובה שלך היא מה שהתוסף לומד ממנו. הקש על הקול, או על "קול אחר…" לקול שעוד לא ברשימה. הקשה שנייה מסירה את התיוג.',
+      helpSounds:'יש שלושה סוגי קולות.\n- לנביחת כלב יש מודל משלה.\n- קולות מרשימת המודל הכללי (521 קולות) עובדים מיד כשמוסיפים אותם.\n- קול משלך, בכל שם, נלמד מהתיוגים שלך: לפחות 8 אירועים שתויגו כקול הזה ו-8 שתויגו כמשהו אחר.\n\n"פעיל" אומר שהתוסף מאזין לקול ושב-Home Assistant יש לו חיישן. קול כבוי עדיין משמש כתיוג.\n\nמצלמות: אילו מצלמות מצלמות תמונה או סרטון כשהקול הזה נשמע.',
+      helpStatus:'מיקרופון: ההתקן שמאזינים לו, וכמה חזק הוא שומע.\n\nמודל הנביחה, לכל 80 אלפיות שנייה: כמה זמן המודל עובד על כל פיסת קול. כמה אלפיות שנייה זה תקין.\n\nבדיקה עצמית: בכל הפעלה מריצים את מודל הנביחות על הקלטה עם 17 נביחות ידועות.\n\nאירועים שמורים: מעבר למספר שנקבע בהגדרות, הישנים נמחקים. קליפים שתייגת נשמרים, כי התוסף לומד מהם.',
       errName:'השם צריך לפחות שתי אותיות או ספרות.', errExists:'כבר יש קול בשם הזה.',
       errNoSound:'הקול הזה כבר לא ברשימה.', errChange:'השינוי הזה לא אפשרי.',
       errLabel:'האירוע או התיוג כבר לא מוכרים. טען את הדף מחדש.', errRequest:'הבקשה לא הובנה.',
@@ -219,6 +249,14 @@
       stReady:(a, p, n) => `Изучен по ${p} записям этого звука и ${n} других; верен в ${a}% случаев при самопроверке. Если включён — распознаётся.`,
       stWeak:(a) => `Изучен, но верен только в ${a}% случаев при самопроверке, поэтому пока не распознаётся. Пометьте больше записей.`,
       otherSound:'Другой звук…',
+      waveTip:'Волна записи. Оранжевая линия — момент срабатывания. Нажмите, чтобы воспроизвести с этого места.',
+      levelsTitle:'Уровень входа, последние 5 минут',
+      levelsNote:'0 дБ — самый громкий звук, который может записать микрофон; тихая комната — около -50. Звук должен выделяться на фоне комнаты, чтобы его оценили.',
+      helpTitle:'Что здесь показано?',
+      helpLive:'Большое число — насколько модель лая уверена сейчас (максимум за последние две секунды). Красная линия на шкале — порог, который должен пройти лай.\n\nУровень входа — насколько громко слышит микрофон, в дБ ниже максимума: 0 — громче некуда, -30 — тихо, -50 — тишина в комнате. График показывает последние 5 минут, самое новое справа.',
+      helpEvents:'Событие сохраняется каждый раз, когда распознан звук, когда вы нажали «Записать сейчас» и когда произошло что-то громкое, что ничем не распознано. В нём запись звука, а также снимки и видео с камер.\n\nВолна показывает всю запись. Оранжевая линия — момент срабатывания; нажмите на волну, чтобы воспроизвести с этого места. Записи воспроизводятся громче, чем были записаны.\n\n«Второе мнение» — что услышала общая модель в эти секунды. Оно только показывается и ничего не решает.\n\n«Что это было?» По вашему ответу приложение учится. Нажмите на звук или на «Другой звук…», если его нет в списке. Повторное нажатие снимает метку.',
+      helpSounds:'Есть три вида звуков.\n- У лая собаки своя модель.\n- Звуки из списка общей модели (их 521) работают сразу после добавления.\n- Свой звук с любым названием изучается по вашим меткам: не меньше 8 событий с этой меткой и 8 с любой другой.\n\n«вкл.» значит, что приложение слушает этот звук, а в Home Assistant у него есть датчик. Выключенный звук остаётся меткой.\n\nКамеры: какие камеры делают снимок или видео, когда слышен этот звук.',
+      helpStatus:'Микрофон: устройство, которое слушает приложение, и насколько громко оно слышит.\n\nМодель лая, на 80 мс звука: сколько времени модель работает над каждым отрезком звука. Несколько миллисекунд — норма.\n\nСамопроверка: при каждом запуске модель лая проверяется на записи с 17 известными случаями лая.\n\nСохранённые события: сверх числа, заданного в настройках, самые старые удаляются. Помеченные записи остаются: по ним приложение учится.',
       errName:'В названии должно быть не меньше двух букв или цифр.', errExists:'Звук с таким названием уже есть.',
       errNoSound:'Этого звука больше нет в списке.', errChange:'Такое изменение невозможно.',
       errLabel:'Событие или метка больше не известны. Обновите страницу.', errRequest:'Запрос не понят.',
@@ -312,7 +350,7 @@
       [t('eventsKept'), current.length]]);
   }
   async function pollLive() {
-    try { live = await (await fetch('api/bark')).json(); renderLive(); } catch (e) { /* restarting */ }
+    try { live = await (await fetch('api/bark')).json(); renderLive(); drawLevels(); } catch (e) { /* restarting */ }
   }
 
   // ---- events ---------------------------------------------------------------------------
@@ -409,6 +447,82 @@
       before = c.node;
     }
   }
+  // ---- the wave of a clip -------------------------------------------------------------------
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  function drawWave(canvas, shape, at, now) {
+    const w = canvas.clientWidth, h = canvas.clientHeight, ratio = window.devicePixelRatio || 1;
+    if (!w || !h) return;
+    canvas.width = w * ratio; canvas.height = h * ratio;
+    const g = canvas.getContext('2d');
+    g.scale(ratio, ratio);
+    g.clearRect(0, 0, w, h);
+    const n = shape.peaks.length, step = w / n, played = now == null ? -1 : now / shape.seconds * w;
+    for (let i = 0; i < n; i++) {
+      const tall = Math.max(1, shape.peaks[i] * (h - 6));
+      g.fillStyle = i * step < played ? css('--muted') : css('--accent');
+      g.fillRect(i * step, (h - tall) / 2, Math.max(1, step - 1), tall);
+    }
+    if (at != null && shape.seconds) {                      // the moment it reacted to
+      g.fillStyle = css('--warn');
+      g.fillRect(Math.min(w - 2, at / shape.seconds * w), 0, 2, h);
+    }
+    if (played >= 0) { g.fillStyle = css('--text'); g.fillRect(Math.min(w - 1, played), 0, 1, h); }
+  }
+  // Clips are only read for the cards that come into view.
+  const waveSeen = 'IntersectionObserver' in window ? new IntersectionObserver(items => {
+    for (const item of items) if (item.isIntersecting) { waveSeen.unobserve(item.target); item.target.loadWave(); }
+  }, {rootMargin: '300px'}) : null;
+  function waveOf(ev, audio) {
+    const canvas = el('canvas', 'wave');
+    canvas.title = t('waveTip');
+    let shape = null;
+    const draw = () => { if (shape) drawWave(canvas, shape, ev.audio_bark_at, audio.currentTime || null); };
+    canvas.loadWave = async () => {
+      try {
+        const j = await (await fetch('media/' + ev.audio + '?wave=1')).json();
+        if (j && j.peaks) { shape = j; draw(); } else canvas.remove();
+      } catch (e) { canvas.remove(); }
+    };
+    audio.addEventListener('timeupdate', draw);
+    audio.addEventListener('seeked', draw);
+    canvas.addEventListener('click', e => {                 // play from the place that was tapped
+      if (!shape) return;
+      const box = canvas.getBoundingClientRect();
+      const to = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * shape.seconds;
+      const seek = () => { audio.currentTime = to; audio.play().catch(() => {}); };
+      if (audio.readyState >= 1) seek();
+      else { audio.addEventListener('loadedmetadata', seek, {once: true}); audio.load(); }
+    });
+    if (waveSeen) waveSeen.observe(canvas); else setTimeout(canvas.loadWave, 0);
+    return canvas;
+  }
+  // ---- the input level over the last minutes ------------------------------------------------
+  function drawLevels() {
+    const canvas = $('levels');
+    const w = canvas.clientWidth, h = canvas.clientHeight, ratio = window.devicePixelRatio || 1;
+    if (!w || !h) return;
+    canvas.width = w * ratio; canvas.height = h * ratio;
+    const g = canvas.getContext('2d');
+    g.scale(ratio, ratio);
+    g.clearRect(0, 0, w, h);
+    const low = -80, y = db => (1 - (Math.max(low, Math.min(0, db)) - low) / -low) * (h - 16) + 4;
+    g.font = '11px system-ui, sans-serif'; g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+    for (const db of [0, -20, -40, -60]) {                  // the scale, always left to right
+      g.beginPath(); g.moveTo(0, y(db)); g.lineTo(w, y(db)); g.stroke();
+      g.fillText(db + ' dB', 4, y(db) + 12);
+    }
+    const colours = [css('--accent'), css('--warn'), css('--bad'), css('--muted')];
+    (live.microphones || []).forEach((mic, k) => {
+      const levels = mic.levels || [];
+      if (levels.length < 2) return;
+      g.strokeStyle = colours[k % colours.length]; g.lineWidth = 2; g.beginPath();
+      levels.forEach((db, i) => {
+        const x = w - (levels.length - 1 - i) * (w / 149);   // the newest at the right edge
+        if (i) g.lineTo(x, y(db)); else g.moveTo(x, y(db));
+      });
+      g.stroke();
+    });
+  }
   function buildCard(ev) {
     {
       const card = el('div', 'card');
@@ -436,6 +550,7 @@
         // the kept file is not changed
         a.controls = true; a.preload = 'none'; a.src = 'media/' + ev.audio + '?loud=1';
         const at = ev.audio_bark_at;
+        card.append(waveOf(ev, a));
         card.append(a);
         if (at != null) {
             // the clip plays from its start; this button goes to just before the moment
