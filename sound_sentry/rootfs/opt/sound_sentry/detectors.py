@@ -21,13 +21,25 @@ GATE_DB = 10.0
 FLOOR_DB = -55.0
 
 
-def listening(sounds: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The sounds the general model is watching for: switched on, with classes."""
-    return [s for s in sounds if s.get("enabled") and s.get("source") == "general" and s.get("classes")]
+def listening(sounds: Sequence[dict[str, Any]], learned: Any = ()) -> list[dict[str, Any]]:
+    """The sounds listened for with the general model: switched on, and either from
+    its catalog (with classes) or one of your own that has been learned."""
+    return [s for s in sounds if s.get("enabled") and (
+        (s.get("source") == "general" and s.get("classes"))
+        or (s.get("source") == "trained" and s["id"] in learned))]
 
 
-def sound_score(sound: dict[str, Any], scores: Sequence[float], index: dict[str, int]) -> float:
-    """A sound's score: the highest of its classes'."""
+def threshold_of(sound: dict[str, Any]) -> float:
+    """The score a sound must reach. A learned sound's score is "how sure", so never under half."""
+    threshold = float(sound.get("threshold", 0.3))
+    return max(threshold, 0.5) if sound.get("source") == "trained" else threshold
+
+
+def sound_score(sound: dict[str, Any], scores: Sequence[float], index: dict[str, int],
+                own: dict[str, float] | None = None) -> float:
+    """A sound's score: the highest of its classes', or its learned head's."""
+    if sound.get("source") == "trained":
+        return float((own or {}).get(sound["id"], 0.0))
     return max((float(scores[index[c]]) for c in sound.get("classes") or [] if c in index), default=0.0)
 
 
@@ -47,16 +59,17 @@ class Watch:
         self._fired: dict[str, float] = {}
 
     def update(self, sounds: Sequence[dict[str, Any]], scores: Sequence[float],
-               index: dict[str, int], now: float) -> list[tuple[dict[str, Any], float]]:
+               index: dict[str, int], now: float,
+               own: dict[str, float] | None = None) -> list[tuple[dict[str, Any], float]]:
         """One look: the scores of the last second. Returns [(sound, score)] just confirmed."""
         confirmed = []
         wanted = {s["id"] for s in sounds}
         for stale in [k for k in self._recent if k not in wanted]:
             del self._recent[stale]
         for sound in sounds:
-            score = sound_score(sound, scores, index)
+            score = sound_score(sound, scores, index, own)
             recent = self._recent.setdefault(sound["id"], [])
-            recent.append(score >= float(sound.get("threshold", 0.3)))
+            recent.append(score >= threshold_of(sound))
             del recent[:-self.looks]
             if sum(recent) >= self.hits and now - self._fired.get(sound["id"], -1e9) >= self.quiet:
                 self._fired[sound["id"]] = now
@@ -72,18 +85,19 @@ class Watch:
             del recent[:-self.looks]
 
 
-def sound_discovery(sounds: Sequence[dict[str, Any]], base: str) -> dict[str, dict[str, Any] | None]:
+def sound_discovery(sounds: Sequence[dict[str, Any]], base: str,
+                    learned: Any = ()) -> dict[str, dict[str, Any] | None]:
     """MQTT discovery for the catalog sounds: {config topic: config, or None to remove}.
 
-    A sound that is switched on gets a "heard" sensor; one that is off, or not a
-    catalog sound, has its sensor removed. The bark keeps its own older entities.
+    A sound that is listened for (see listening) gets a "heard" sensor; one that is
+    off, or not learned yet, has its sensor removed. The bark keeps its own older entities.
     """
     out: dict[str, dict[str, Any] | None] = {}
     for sound in sounds:
         if sound["id"] == "bark":
             continue
         topic = f"binary_sensor/sound_sentry/sound_{sound['id']}/config"
-        if sound.get("enabled") and sound.get("source") == "general" and sound.get("classes"):
+        if listening([sound], learned):
             out[topic] = {"name": sound["name"], "unique_id": f"sound_sentry_sound_{sound['id']}",
                           "device_class": "sound", "state_topic": f"{base}/sound/{sound['id']}",
                           "payload_on": "ON", "payload_off": "OFF"}
@@ -92,6 +106,6 @@ def sound_discovery(sounds: Sequence[dict[str, Any]], base: str) -> dict[str, di
     return out
 
 
-def event_types(sounds: Sequence[dict[str, Any]]) -> list[str]:
+def event_types(sounds: Sequence[dict[str, Any]], learned: Any = ()) -> list[str]:
     """Every kind the Home Assistant event entity can fire with."""
-    return ["bark"] + [s["id"] for s in listening(sounds) if s["id"] != "bark"]
+    return ["bark"] + [s["id"] for s in listening(sounds, learned) if s["id"] != "bark"]

@@ -183,7 +183,12 @@ if judge.available:
     assert loud["verdict"] == "bark" and loud["dog"] >= 0.2 and loud["ms"] > 0, loud
     quiet = judge.judge(sound[:3 * 16000] * 0.015)            # the same, 36 dB quieter
     assert quiet["verdict"] == "bark" and quiet["level_db"] < -30, quiet   # judged on its own level
+    best, numbers = judge.look(sound[:3 * 16000])
+    assert numbers.shape == (len(so.windows(sound[:3 * 16000])), judge.width) and judge.width in (1024, 521)
+    assert judge.width == 1024, "this runtime should let the inner layer be read"
+    assert float(np.abs(numbers[0] - numbers[-1]).max()) > 0                # they follow the sound
     scores = judge.classify(sound[:3 * 16000])
+    assert np.allclose(best, scores)
     assert scores.shape == (521,) and judge.index["Dog"] == 69 and float(scores[judge.index["Dog"]]) >= 0.2
     silent = judge.judge(np.zeros(3 * 16000, dtype=np.float32))
     assert silent["dog"] < 0.05 and silent["baby_cry"] < 0.05, silent
@@ -225,6 +230,107 @@ assert disc["binary_sensor/sound_sentry/sound_off_one/config"] is None          
 assert disc["binary_sensor/sound_sentry/sound_my_sound/config"] is None and len(disc) == 3   # the bark has its own
 assert det_mod.event_types([BARK, CRY, BELL, OFF, OWN]) == ["bark", "baby_cry", "doorbell"]
 print("detectors ok")
+
+# -- a learned sound is listened for like a catalog one
+assert det_mod.listening([OWN]) == [] and det_mod.listening([OWN], {"my_sound"}) == [OWN]
+assert det_mod.listening([{**OWN, "enabled": False}], {"my_sound"}) == []
+assert det_mod.sound_score(OWN, [0.9, 0.4, 0.1], IDX, {"my_sound": 0.8}) == 0.8
+assert det_mod.threshold_of(OWN) == 0.5 and det_mod.threshold_of({**OWN, "threshold": 0.8}) == 0.8
+assert det_mod.threshold_of(CRY) == 0.3
+w2 = det_mod.Watch()
+assert w2.update([OWN], [0, 0, 0], IDX, 1.0, {"my_sound": 0.45}) == []          # under half: not it
+assert w2.update([OWN], [0, 0, 0], IDX, 1.5, {"my_sound": 0.9}) == []
+assert [x["id"] for x, _ in w2.update([OWN], [0, 0, 0], IDX, 2.0, {"my_sound": 0.7})] == ["my_sound"]
+disc2 = det_mod.sound_discovery([OWN], "sound_sentry", {"my_sound"})
+assert disc2["binary_sensor/sound_sentry/sound_my_sound/config"]["name"] == "Mine"
+assert det_mod.event_types([BARK, CRY, OWN], {"my_sound"}) == ["bark", "baby_cry", "my_sound"]
+
+# -- learning a sound of your own
+import training as tr  # noqa: E402
+
+assert tr.region(30.0, 15.0) == (12.0, 16.0) and tr.region(30.0, None) == (0.0, 30.0)
+assert tr.region(30.0, 0.5) == (0.0, 1.5) and tr.region(2.0, 99.0) == (0.0, 2.0)
+assert tr.region(10.0, 10.4) == (7.4, 10.0)                                  # noted just past the end
+assert tr.loudest([np.zeros(4), np.ones(4), np.ones(4) * 3, np.ones(4) * 2, np.ones(4) * 0.5], 3) == [1, 2, 3]
+assert tr.loudest([np.zeros(4)], 3) == [] and tr.loudest([], 3) == []
+rng = np.random.default_rng(7)
+centre_a, centre_b = rng.standard_normal(64) * 2, rng.standard_normal(64) * 2
+
+
+def clips(centre, n, name, spread=1.0):
+    return {f"{name}{i}": centre + rng.standard_normal((3, 64)) * spread for i in range(n)}
+
+
+yes, no = clips(centre_a, 10, "a"), clips(centre_b, 12, "b")
+examples = {**{c: ("my_sound", v) for c, v in yes.items()}, **{c: ("other", v) for c, v in no.items()}}
+got = tr.learn(examples, "my_sound")
+assert got["state"] == "ready" and got["accuracy"] >= 0.9 and got["positives"] == 10 and got["negatives"] == 12, got
+assert float(tr.score(got["head"], centre_a)[0]) > 0.9 and float(tr.score(got["head"], centre_b)[0]) < 0.1
+few = tr.learn({c: examples[c] for c in list(yes)[:7] + list(no)}, "my_sound")
+assert few["state"] == "collecting" and few["head"] is None and few["positives"] == 7
+same = {**{f"a{i}": ("my_sound", rng.standard_normal((3, 64))) for i in range(10)},
+        **{f"b{i}": ("bark", rng.standard_normal((3, 64))) for i in range(10)}}
+mixed = tr.learn(same, "my_sound")                              # nothing tells the two apart
+assert mixed["state"] == "weak" and mixed["accuracy"] < tr.GOOD_ENOUGH and mixed["head"] is not None, mixed
+# a head is kept on disk and comes back the same
+folder = pathlib.Path(tempfile.mkdtemp())
+tr.save_head(folder / "my_sound.npz", got["head"], {"state": "ready", "accuracy": got["accuracy"]})
+head, facts = tr.load_head(folder / "my_sound.npz")
+assert facts == {"state": "ready", "accuracy": got["accuracy"]}
+assert np.allclose(tr.score(head, centre_a), tr.score(got["head"], centre_a))
+(folder / "broken.npz").write_bytes(b"not a model")
+assert tr.load_head(folder / "broken.npz") is None and tr.load_head(folder / "none.npz") is None
+# the trainer: learns in the background, tells how each sound stands, scores live sound
+labels_now = {c: label for c, (label, _v) in examples.items()}
+asked, told = [], []
+trainer = tr.Trainer(folder, lambda: dict(labels_now), lambda clip: (asked.append(clip), examples[clip][1])[1],
+                     lambda: ["my_sound", "new_one"], changed=lambda: told.append(1), log=lambda text: None)
+assert trainer.ready() == {"my_sound"}                           # the head saved above is in use at once
+assert trainer.status()["my_sound"]["positives"] == 10 and trainer.status()["new_one"]["state"] == "collecting"
+assert trainer.learn_all() == {"my_sound": "ready", "new_one": "collecting"} and told == [1]
+assert len(asked) == 22 and trainer.scores(centre_a)["my_sound"] > 0.9 and "new_one" not in trainer.scores(centre_a)
+trainer.learn_all()
+assert len(asked) == 22                                          # clips are read once
+assert trainer.scores(np.zeros(5)) == {}                         # numbers of another width: no answer
+st = trainer.status()["my_sound"]
+assert st["state"] == "ready" and st["negatives"] == 12 and st["needed"] == 8 and st["learning"] is False
+for clip in list(yes)[:5]:
+    del labels_now[clip]                                          # labels taken back: too few now
+assert trainer.learn_all()["my_sound"] == "collecting" and trainer.ready() == set()
+trainer.request(now=True)
+time.sleep(0.5)
+assert trainer.status()["my_sound"]["learning"] is False
+trainer.forget("my_sound")
+assert not (folder / "my_sound.npz").exists() and trainer.ready() == set()
+# the pieces of a clip that are learned from
+sound_clip = np.zeros(30 * 16000, dtype=np.float32)
+sound_clip[int(13.2 * 16000):int(14.6 * 16000)] = 0.5             # the sound, just before second 15
+pieces = sentry.clip_pieces(sound_clip, 15.0)
+assert len(pieces) == 3 and all(len(x) == so.WINDOW and float(np.abs(x).max()) == 0.5 for x in pieces)
+assert sentry.clip_pieces(np.zeros(8000, dtype=np.float32), None) == []
+assert len(sentry.clip_pieces(np.ones(16000, dtype=np.float32), None)) == 1
+if judge.available:
+    # real sound through the real model: a steady tone against bursts of noise
+    def tone(seed):
+        r = np.random.default_rng(seed)
+        t_ = np.arange(so.WINDOW) / 16000
+        return (0.3 * np.sin(2 * np.pi * (700 + 40 * r.standard_normal()) * t_)
+                + 0.01 * r.standard_normal(so.WINDOW)).astype(np.float32)
+
+    def bursts(seed):
+        r = np.random.default_rng(seed)
+        out = 0.01 * r.standard_normal(so.WINDOW)
+        for start in r.integers(0, so.WINDOW - 2000, 4):
+            out[start:start + 1500] += 0.4 * r.standard_normal(1500)
+        return out.astype(np.float32)
+
+    real = {**{f"t{i}": ("beep", judge.look(tone(i))[1]) for i in range(9)},
+            **{f"n{i}": ("other", judge.look(bursts(100 + i))[1]) for i in range(9)}}
+    learned_real = tr.learn(real, "beep")
+    assert learned_real["state"] == "ready", learned_real
+    assert float(tr.score(learned_real["head"], judge.look(tone(50))[1][0])[0]) > 0.5
+    assert float(tr.score(learned_real["head"], judge.look(bursts(150))[1][0])[0]) < 0.5
+print("learning ok")
 
 # -- detection settings
 d = sentry.detection_settings({})
@@ -487,6 +593,7 @@ assert post("/api/label", {"label": "bark"})[0] == 400
 assert post("/api/events", {"id": "20260101-110000", "label": "bark"})[0] == 404
 # sounds: the list, a sound from the catalog, one of your own, and using it as a label
 listed = json.loads(get("/api/sounds")[2])
+assert listed["training"] == {} and post("/api/train", {}) == (200, {"ok": False})   # no trainer here
 assert [x["id"] for x in listed["sounds"]] == ["bark", "baby_cry"] and listed["labels"][-1] == "other"
 assert listed["catalog"] == CATALOG
 st, made = post("/api/sounds", {"action": "add", "name": "Doorbell", "classes": ["Doorbell", "Nonsense"]})
@@ -523,7 +630,9 @@ sentry.Page.allowed = sentry.INGRESS_ONLY
 assert post("/api/label", {"id": "20260101-110000", "label": "bark"})[0] == 403     # not the gateway
 assert sentry.read_label(folder, "20260101-110000") is None
 srv.shutdown()
+assert isinstance(sentry.os_threads(), dict)                          # empty where there is no /proc
 prof = sentry.where_time_goes(0.3, 0.01)
+assert isinstance(prof["system_threads_percent"], list)
 assert prof["samples"] >= 5 and 0 <= prof["process_percent"] and isinstance(prof["found_at"], list)
 assert all(len(row) == 3 for row in prof["found_at"]) and isinstance(prof["threads_percent"], dict)
 print("web ok")

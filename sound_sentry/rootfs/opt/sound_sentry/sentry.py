@@ -43,6 +43,8 @@ import torchaudio.transforms as T
 
 from detectors import Watch, event_types, listening, sound_discovery, worth_asking
 from event_filter import EventFilter
+from second_opinion import HOP, WINDOW
+from training import PER_CLIP, Trainer, loudest, region
 from microphones import Claims, Recorder, Requests, Stamps, gone_topics, mic_discovery, mic_list
 from second_opinion import Judge, level_db
 from sounds import OTHER, Sounds
@@ -235,7 +237,8 @@ class Mqtt:
                 "icon": "mdi:scale-balance"},
             "event/sound_sentry/bark/config": {
                 "name": "Bark", "unique_id": "sound_sentry_bark_event",
-                "state_topic": f"{self.BASE}/event", "event_types": event_types(SOUNDS.all())},
+                "state_topic": f"{self.BASE}/event",
+                "event_types": event_types(SOUNDS.all(), learned_now())},
             "image/sound_sentry/last_bark_picture/config": {
                 "name": "Last bark picture", "unique_id": "sound_sentry_last_bark_picture",
                 "image_topic": f"{self.BASE}/picture", "content_type": "image/jpeg",
@@ -277,8 +280,8 @@ class Mqtt:
             return
         dev = {"identifiers": ["sound_sentry"]}
         avail = {"availability_topic": f"{self.BASE}/status"}
-        sounds = SOUNDS.all()
-        for topic, cfg in sound_discovery(sounds, self.BASE).items():
+        sounds, learned = SOUNDS.all(), learned_now()
+        for topic, cfg in sound_discovery(sounds, self.BASE, learned).items():
             payload = "" if cfg is None else json.dumps({**cfg, **avail, "device": dev})
             self.client.publish(f"homeassistant/{topic}", payload, retain=True)
             if cfg is not None:
@@ -286,7 +289,7 @@ class Mqtt:
         if with_event:                        # the event entity lists every kind it can fire
             self.client.publish("homeassistant/event/sound_sentry/bark/config", json.dumps({
                 "name": "Bark", "unique_id": "sound_sentry_bark_event",
-                "state_topic": f"{self.BASE}/event", "event_types": event_types(sounds),
+                "state_topic": f"{self.BASE}/event", "event_types": event_types(sounds, learned),
                 **avail, "device": dev}), retain=True)
 
     def forget_sound(self, sound_id: str) -> None:
@@ -510,6 +513,51 @@ GONE_MICS: list[str] = []    # discovery topics of microphones no longer listed
 CLAIMS = Claims()            # which source each listed microphone has
 STAMPS = Stamps()            # event names two microphones never share
 LAST_BARK = [0.0]            # when the last bark was, whichever microphone heard it
+TRAINER: Trainer | None = None   # the learned sounds' heads (set in main)
+
+
+def learned_now() -> set[str]:
+    """The sounds of your own that have been learned well enough to listen for."""
+    return TRAINER.ready() if TRAINER is not None else set()
+
+
+def labelled_clips(folder: Path) -> dict[str, str]:
+    """{event: label} for every labelled event that still has its sound clip."""
+    return {ev["id"]: ev["label"] for ev in list_events(folder) if ev.get("label") and ev.get("audio")}
+
+
+def clip_pieces(sound: np.ndarray, at: float | None, rate: int = MODEL_FS) -> list[np.ndarray]:
+    """The seconds of a clip a sound is learned from: model-sized windows, half a second
+    apart, around the moment the event noted - the loudest few of them.
+
+    sound: mono, at `rate`. A window that would run past the end is left out.
+    """
+    start, end = region(len(sound) / rate, at)
+    part = sound[int(start * rate):int(end * rate)]
+    pieces = [part[i:i + WINDOW] for i in range(0, max(len(part) - WINDOW, 0) + 1, HOP)]
+    pieces = [p for p in pieces if len(p) == WINDOW]
+    return [pieces[i] for i in loudest(pieces, PER_CLIP)]
+
+
+def clip_vectors(folder: Path, event: str, judge, resample) -> np.ndarray | None:
+    """The general model's describing numbers for one event's clip (a row per piece)."""
+    try:
+        with wave.open(str(folder / f"{event}.wav"), "rb") as wf:
+            channels, rate = wf.getnchannels(), wf.getframerate()
+            raw = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+        meta = json.loads((folder / f"{event}.json").read_text())
+    except (OSError, ValueError, wave.Error, EOFError):
+        return None
+    if rate != FS or not raw.size:
+        return None
+    mono = raw.reshape((-1, channels)).astype(np.float32).mean(axis=1) / 32768.0
+    at = meta.get("audio_bark_at") if isinstance(meta, dict) else None
+    rows = []
+    for piece in clip_pieces(np.asarray(resample(mono), dtype=np.float32), at):
+        looked = judge.look(piece)
+        if looked is not None and len(looked[1]):
+            rows.append(looked[1][0])
+    return np.asarray(rows, dtype=np.float32) if rows else None
 
 
 def read_label(folder: Path, event: str) -> str | None:
@@ -1154,14 +1202,16 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                 #    last second, when that second stands out from the room at all
                 look_peak = max(look_peak, window_db)
                 if judge.available and time.time() - look_at >= 0.5:
-                    sounds_on, peak_db = listening(SOUNDS.all()), look_peak
+                    learned = learned_now()
+                    sounds_on, peak_db = listening(SOUNDS.all(), learned), look_peak
                     look_at, look_peak = time.time(), -120.0
                     heard_now = []
                     if sounds_on and worth_asking(peak_db, background) and len(history) >= 98:
                         second = np.frombuffer(b"".join(history[-98:]), dtype=np.int16).reshape((-1, CHANNELS))
                         mono = torch.from_numpy(second.astype(np.float32).mean(axis=1) / 32768.0)
-                        scores = judge.classify(det.resample(mono).numpy())
-                        heard_now = watch.update(sounds_on, scores, judge.index, look_at)
+                        scores, numbers = judge.look(det.resample(mono).numpy()[-WINDOW:])
+                        own = TRAINER.scores(numbers[0]) if learned and len(numbers) else {}
+                        heard_now = watch.update(sounds_on, scores, judge.index, look_at, own)
                     elif sounds_on:
                         watch.miss(sounds_on)
                     for sound, score in heard_now:
@@ -1322,6 +1372,7 @@ class Page(BaseHTTPRequestHandler):
             cams = self.cameras
             self._json(200, {"sounds": SOUNDS.all(), "labels": SOUNDS.labels(), "other": OTHER,
                              "catalog": SOUNDS.catalog,
+                             "training": TRAINER.status() if TRAINER is not None else {},
                              "cameras": cams.available() if cams is not None else [],
                              "default_cameras": cams.cams if cams is not None else [],
                              "default_video": bool(cams.record) if cams is not None else False})
@@ -1352,7 +1403,8 @@ class Page(BaseHTTPRequestHandler):
             self._send(403, "text/plain", b"only through Home Assistant")
             return
         path = self.path.split("?")[0].rstrip("/")
-        route = next((r for r in ("label", "sounds", "record") if path.endswith("/api/" + r)), None)
+        route = next((r for r in ("label", "sounds", "record", "train")
+                      if path.endswith("/api/" + r)), None)
         if route is None:
             self._send(404, "text/plain", b"not found")
             return
@@ -1370,7 +1422,13 @@ class Page(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": "unknown event or label"})
                 return
             LOG.info("Event %s labelled %s", event, label)
+            if TRAINER is not None:
+                TRAINER.request()                 # learn again, once the labelling pauses
             self._json(200, {"ok": True, "id": event, "label": meta.get("label")})
+        elif route == "train":
+            if TRAINER is not None:
+                TRAINER.request(now=True)
+            self._json(200, {"ok": TRAINER is not None})
         elif route == "record":
             RECORD.ask([m["id"] for m in MICS] or ["main"])
             self._json(200, {"ok": True})
@@ -1397,6 +1455,8 @@ class Page(BaseHTTPRequestHandler):
             self._json(400, {"ok": False, "error": why})
             return
         LOG.info("Sounds: %s %s", action, sound.get("id"))
+        if action == "remove" and TRAINER is not None:
+            TRAINER.forget(sound["id"])
         if self.mqtt is not None:
             if action == "remove":
                 self.mqtt.forget_sound(sound["id"])
@@ -1441,7 +1501,29 @@ class Page(BaseHTTPRequestHandler):
             pass                                  # the player closed the connection
 
 
-def where_time_goes(seconds: float = 10.0, step: float = 0.005) -> dict:
+def os_threads() -> dict[int, tuple[str, float]]:
+    """Every thread of the process as the system sees it: {id: (name, processor seconds)}.
+
+    This includes the threads libraries start on their own, which Python cannot see.
+    Empty where /proc is not there.
+    """
+    out: dict[int, tuple[str, float]] = {}
+    try:
+        ticks = float(os.sysconf("SC_CLK_TCK"))
+        for task in Path("/proc/self/task").iterdir():
+            try:
+                stat = (task / "stat").read_text()
+                name = stat[stat.index("(") + 1:stat.rindex(")")]
+                rest = stat[stat.rindex(")") + 2:].split()
+                out[int(task.name)] = (name, (int(rest[11]) + int(rest[12])) / ticks)
+            except (OSError, ValueError, IndexError):
+                continue
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return out
+
+
+def where_time_goes(seconds: float = 10.0, step: float = 0.02) -> dict:
     """Where the App's processor time goes, measured for a few seconds.
 
     For every Python thread: how much processor it used, and the lines it was
@@ -1458,6 +1540,8 @@ def where_time_goes(seconds: float = 10.0, step: float = 0.005) -> dict:
 
     me = threading.get_ident()
     names = {t.ident: t.name for t in threading.enumerate() if t.ident != me}
+    python_ids = {t.native_id: t.name for t in threading.enumerate()}
+    system_before = os_threads()
     before = {ident: thread_cpu(ident) for ident in names}
     cpu0, wall0 = time.process_time(), time.time()
     seen: dict[tuple[str, str], int] = {}
@@ -1476,9 +1560,15 @@ def where_time_goes(seconds: float = 10.0, step: float = 0.005) -> dict:
         if after is not None and before.get(ident) is not None:
             threads[name] = round(100 * (after - before[ident]) / wall, 1)
     top = sorted(seen.items(), key=lambda item: -item[1])[:25]
+    system = []
+    for ident, (name, used) in os_threads().items():
+        spent = used - system_before.get(ident, (name, 0.0))[1]
+        if spent > 0.002 * wall:
+            system.append([python_ids.get(ident, name), ident, round(100 * spent / wall, 1)])
+    system.sort(key=lambda row: -row[2])
     return {"seconds": round(wall, 1), "samples": samples,
             "process_percent": round(100 * (time.process_time() - cpu0) / wall, 1),
-            "threads_percent": threads,
+            "threads_percent": threads, "system_threads_percent": system[:20],
             "found_at": [[name, where, round(100 * n / max(samples, 1), 1)] for (name, where), n in top]}
 
 
@@ -1546,6 +1636,18 @@ def main() -> None:
     mqtt.publish("self_test", summary)
     mqtt.publish("self_test/attributes", result)
     shared = shared_parts(opts, mqtt)
+    global TRAINER  # noqa: PLW0603 - asked by the listeners, the page and MQTT's announce
+    if shared["judge"].available:
+        resample = T.Resample(FS, MODEL_FS, dtype=torch.float32)   # its own: used from another thread
+        TRAINER = Trainer(
+            Path("/data/models"), lambda: labelled_clips(EVENTS),
+            lambda clip: clip_vectors(EVENTS, clip, shared["judge"],
+                                      lambda mono: resample(torch.from_numpy(mono)).numpy()),
+            lambda: [s["id"] for s in SOUNDS.all() if s["source"] == "trained"],
+            changed=mqtt.announce_sounds, log=lambda text: LOG.info("Learning: %s", text))
+        if TRAINER.ready():
+            LOG.info("Learned sounds in use: %s", sorted(TRAINER.ready()))
+            mqtt.announce_sounds()
     for mic in MICS:        # a listener, with a model of its own, for every microphone
         threading.Thread(target=capture_loop, daemon=True, name=f"listen-{mic['id']}",
                          args=(det if mic["first"] else Detector(), mqtt, opts, mic, shared)).start()

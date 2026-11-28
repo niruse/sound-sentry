@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import threading
 import time
+import warnings
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ HOP = 8_000              # a window every half second
 # to the model whatever is in it (seen with a microphone 35 dB below the model's
 # usual level), so the loudest moment is raised to this.
 JUDGE_PEAK = 0.7
+INNER = 1024             # the numbers in the layer before the scores
 # Below this the model has not really heard either sound.
 MIN_SCORE = 0.05
 
@@ -89,21 +91,51 @@ class Judge:
             # The labels travel inside the model file (a zip appended to it).
             with zipfile.ZipFile(model) as packed:
                 self.labels = packed.read(packed.namelist()[0]).decode().splitlines()
-            self._interpreter = Interpreter(model_path=str(model), num_threads=threads)
+            # All tensors are kept so the layer before the 521 scores can be read: its 1024
+            # numbers describe the sound, and are what a sound of your own is learned from.
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    self._interpreter = Interpreter(model_path=str(model), num_threads=threads,
+                                                    experimental_preserve_all_tensors=True)
+            except TypeError:
+                self._interpreter = Interpreter(model_path=str(model), num_threads=threads)
             self._interpreter.allocate_tensors()
             self._input = self._interpreter.get_input_details()[0]
             self._output = self._interpreter.get_output_details()[0]
             self.index = {name: i for i, name in enumerate(self.labels)}
+            self._inner = self._find_inner()
+            self.width = INNER if self._inner is not None else len(self.labels)
             self.available = True
         except Exception as err:  # noqa: BLE001 - an opinion is optional
             self.why = f"{type(err).__name__}: {err}"
 
+    def _find_inner(self) -> int | None:
+        """The tensor with the 1024 numbers, if this runtime lets it be read."""
+        try:
+            for detail in self._interpreter.get_tensor_details():
+                if "reduce_mean" in str(detail.get("name")) and int(np.prod(detail["shape"])) == INNER:
+                    self._interpreter.set_tensor(self._input["index"],
+                                                 np.zeros(self._input["shape"], dtype=np.float32))
+                    self._interpreter.invoke()
+                    if np.size(self._interpreter.get_tensor(detail["index"])) == INNER:
+                        return int(detail["index"])
+        except Exception:  # noqa: BLE001 - then the 521 scores are learned from instead
+            pass
+        return None
+
     def classify(self, sound: np.ndarray) -> np.ndarray | None:
-        """The highest score each of the 521 classes reaches in the sound.
+        """The highest score each of the 521 classes reaches in the sound."""
+        looked = self.look(sound)
+        return None if looked is None else looked[0]
+
+    def look(self, sound: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+        """(the highest score of each class, the describing numbers of each window).
 
         sound: mono, 16 kHz, floats in -1..1 at any level - it is brought to one
         level first. None when the model is unavailable. One call at a time: the
-        interpreter is not shared between threads (see the lock).
+        interpreter is not shared between threads (see the lock). The second
+        array has a row of `width` numbers for every model-sized window.
         """
         if not self.available:
             return None
@@ -113,13 +145,16 @@ class Judge:
         if peak > 0:
             sound = np.clip(sound * (JUDGE_PEAK / peak), -1.0, 1.0)
         best = None
+        rows = []
         with self._lock:
             for piece in windows(sound):
                 self._interpreter.set_tensor(self._input["index"], piece.reshape(self._input["shape"]))
                 self._interpreter.invoke()
                 scores = self._interpreter.get_tensor(self._output["index"])[0]
                 best = scores.copy() if best is None else np.maximum(best, scores)
-        return best
+                rows.append(scores.copy() if self._inner is None else
+                            np.array(self._interpreter.get_tensor(self._inner), dtype=np.float32).reshape(-1))
+        return best, np.asarray(rows, dtype=np.float32)
 
     def judge(self, sound: np.ndarray) -> dict[str, Any] | None:
         """sound: mono, 16 kHz, floats in -1..1 (any level). None when unavailable."""

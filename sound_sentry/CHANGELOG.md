@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0
+- **Sounds of your own are learned from your labels.** Add a sound by name, label at
+  least 8 events as that sound and 8 as anything else, and the App learns it: a small
+  model on top of the general model's description of the sound. It learns by itself a
+  little after you label, or at once with **Learn now** on the Sounds tab.
+- A learned sound is listened for only after it passed its own check (trained several
+  times with some clips held back; it must be right about at least 75% of them). The
+  Sounds tab shows how many clips it has and how the check went.
+- Once learned and switched on, it is detected live like a catalog sound: an event with
+  its clip and cameras, a sensor of its own, and the event entity.
+
 ## 0.13.1
 - For looking into the App's processor use: `api/profile?seconds=10` on the App's page
   measures where the time goes (per thread, and the lines most often found at).

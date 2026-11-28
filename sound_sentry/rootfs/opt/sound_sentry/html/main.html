@@ -147,6 +147,10 @@
       recordNote:'Record now keeps the last 15 seconds and the next ones as an event, to label and teach from.',
       soundsTitle:'The sounds it knows', soundsIntro:'Every sound is also a label you can give an event.',
       srcOriginal:'the original bark model', srcGeneral:'general model (YAMNet)', srcTrained:'your own: learned from the clips you label',
+      learnNow:'Learn now', stLearning:'Learning…',
+      stCollecting:(p, n, need) => `To learn it: label at least ${need} clips as this sound and ${need} as anything else. So far ${p} and ${n}.`,
+      stReady:(a, p, n) => `Learned from ${p} clips of it and ${n} of other things; right ${a}% of the time in its own check. It is listened for when switched on.`,
+      stWeak:(a) => `Learned, but right only ${a}% of the time in its own check, so it is not listened for yet. Label more clips.`,
       on:'on', examples:(n) => `${n} labelled`, remove:'Remove', notLearned:'not learned yet',
       addTitle:'Add a sound', addIntro:'Tap the box to open the list of the 521 sounds of the general model and type to narrow it, or type any name for a sound of your own.',
       search:'Search or type a name…', ownSound:(n) => `Add "${n}" as a sound of my own`, noMatch:'Nothing in the list matches.',
@@ -169,6 +173,10 @@
       recordNote:'"הקלט עכשיו" שומר את 15 השניות האחרונות ואת הבאות כאירוע, כדי לתייג וללמד ממנו.',
       soundsTitle:'הקולות שהוא מכיר', soundsIntro:'כל קול הוא גם תיוג שאפשר לתת לאירוע.',
       srcOriginal:'מודל הנביחות המקורי', srcGeneral:'מודל כללי (YAMNet)', srcTrained:'קול משלך: נלמד מהקליפים שתתייג',
+      learnNow:'למד עכשיו', stLearning:'לומד…',
+      stCollecting:(p, n, need) => `כדי ללמוד אותו: תייג לפחות ${need} קליפים כקול הזה ו-${need} כמשהו אחר. עד עכשיו ${p} ו-${n}.`,
+      stReady:(a, p, n) => `נלמד מ-${p} קליפים שלו ו-${n} של דברים אחרים; צודק ב-${a}% מהמקרים בבדיקה העצמית. כשהוא פעיל, מאזינים לו.`,
+      stWeak:(a) => `נלמד, אבל צודק רק ב-${a}% מהמקרים בבדיקה העצמית, ולכן עוד לא מאזינים לו. תייג עוד קליפים.`,
       on:'פעיל', examples:(n) => `${n} מתויגים`, remove:'הסר', notLearned:'עוד לא נלמד',
       addTitle:'הוספת קול', addIntro:'הקש על התיבה כדי לפתוח את רשימת 521 הקולות של המודל הכללי והקלד כדי לצמצם אותה, או הקלד שם חופשי לקול משלך.',
       search:'חפש או הקלד שם…', ownSound:(n) => `הוסף את "${n}" כקול משלי`, noMatch:'אין התאמה ברשימה.',
@@ -191,6 +199,10 @@
       recordNote:'«Записать сейчас» сохраняет последние 15 секунд и следующие как событие — чтобы пометить и научить.',
       soundsTitle:'Известные звуки', soundsIntro:'Каждый звук — это и метка, которую можно дать событию.',
       srcOriginal:'исходная модель лая', srcGeneral:'общая модель (YAMNet)', srcTrained:'свой звук: изучается по помеченным записям',
+      learnNow:'Обучить сейчас', stLearning:'Обучение…',
+      stCollecting:(p, n, need) => `Чтобы изучить: пометьте не меньше ${need} записей этим звуком и ${need} — чем-то другим. Пока ${p} и ${n}.`,
+      stReady:(a, p, n) => `Изучен по ${p} записям этого звука и ${n} других; верен в ${a}% случаев при самопроверке. Если включён — распознаётся.`,
+      stWeak:(a) => `Изучен, но верен только в ${a}% случаев при самопроверке, поэтому пока не распознаётся. Пометьте больше записей.`,
       on:'вкл.', examples:(n) => `помечено: ${n}`, remove:'Удалить', notLearned:'ещё не изучен',
       addTitle:'Добавить звук', addIntro:'Нажмите на поле, чтобы открыть список из 521 звука общей модели, и вводите текст для поиска — или введите любое название для своего звука.',
       search:'Поиск или название…', ownSound:(n) => `Добавить «${n}» как свой звук`, noMatch:'В списке ничего не найдено.',
@@ -389,6 +401,8 @@
   });
 
   // ---- sounds -------------------------------------------------------------------------------
+  let training = {};                        // per sound of your own: how its learning stands
+  setInterval(() => { if (tab === 'sounds') loadSounds(); }, 30000);
   function renderSounds() {
     const box = $('sounds');
     box.replaceChildren();
@@ -407,6 +421,24 @@
         const rm = el('button', 'btn danger', t('remove')); rm.type = 'button';
         rm.addEventListener('click', async () => { await changeSounds({action: 'remove', id: s.id}); });
         row.append(rm);
+      }
+      if (s.source === 'trained') {
+        // a sound of your own: how its learning stands, and a button to learn now
+        const st = training[s.id] || {};
+        const pct = v => Math.round((v || 0) * 100);
+        const line = el('div', 'muted cams');
+        const text = st.learning ? t('stLearning')
+          : st.state === 'ready' ? t('stReady', pct(st.accuracy), st.positives || 0, st.negatives || 0)
+          : st.state === 'weak' ? t('stWeak', pct(st.accuracy))
+          : t('stCollecting', st.positives || 0, st.negatives || 0, st.needed || 8);
+        const learn = el('button', 'btn', t('learnNow')); learn.type = 'button';
+        learn.addEventListener('click', async () => {
+          learn.disabled = true;
+          try { await post('api/train', {}); } catch (e) { /* the status below tells */ }
+          for (const ms of [1500, 6000, 20000, 60000]) setTimeout(loadSounds, ms);
+        });
+        line.append(el('span', '', text + ' '), learn);
+        row.append(line);
       }
       row.append(cameraRow(s));
       box.append(row);
@@ -501,7 +533,7 @@
   async function loadSounds() {
     try {
       const j = await (await fetch('api/sounds')).json();
-      sounds = j.sounds; labels = j.labels; catalog = j.catalog || [];
+      sounds = j.sounds; labels = j.labels; catalog = j.catalog || []; training = j.training || {};
       cameraList = j.cameras || []; defaultCams = j.default_cameras || []; defaultVideo = !!j.default_video;
       renderFilter(); renderSounds(); renderEvents(true);
     } catch (e) { /* restarting */ }

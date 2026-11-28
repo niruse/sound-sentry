@@ -7,7 +7,8 @@ you can hear and see the moment together.
 
 - **Sounds are a list you edit**, not code: the bark, any of a general sound model's 521
   sounds, or a sound of your own by name. Each sound has its own cameras.
-- **You teach it**: every event has a button per sound to say what it really was.
+- **You teach it**: every event has a button per sound to say what it really was, and a
+  sound of your own is learned from those labels - on your machine, in seconds.
 - **Several microphones** at once, each with a name, its own sensors and its own cameras.
 - **Private**: everything runs and stays on your machine, and the App's page is reachable
   only through Home Assistant.

@@ -243,8 +243,25 @@ model is shown the last second of sound - only when that second stands out from 
 by 10 dB, so the room's own noise is not judged - and two of three looks over the sound's
 threshold (0.3 unless changed) make an event, at most one every 10 seconds per sound.
 
-Learning a sound of your own from your labels is the next version; for now such a sound
-is a label only. Retraining is not part of the App yet. The original project's notebook
+**Sounds of your own are learned from your labels.** Add a sound by any name on the
+Sounds tab; it starts as a label. When at least 8 events carry that label and 8 carry any
+other label ("Something else" counts), the App learns it - by itself a little after you
+label, or at once with **Learn now**:
+
+- The general model describes each second of sound with 1024 numbers. Your sound is a
+  small model on top of those numbers, learned from the loudest three seconds around the
+  moment each labelled event noted. That is why a few dozen clips are enough and learning
+  takes seconds, on the same machine. Nothing leaves it.
+- Before it is used, the small model checks itself: it is trained several times with
+  some clips held back and must be right about at least 75% of them (the two kinds
+  weighing the same). The Sounds tab shows the number. Under that, it is not listened for;
+  label more clips - especially of things that are *not* the sound but get mistaken for it.
+- Once it passed and is switched on, it is detected live exactly like a catalog sound:
+  its own sensor, the event entity, a clip, and its cameras. Its threshold is "how sure",
+  never under 0.5.
+- Use **Record now** and the "loud sound, not recognised" events to collect examples.
+- The bark itself is still decided by the original bark model; your labels do not change
+  it yet. The original project's notebook
 (`notebooks/woofalytics-model.ipynb`, see [docs/original](https://github.com/niruse/sound-sentry/blob/main/docs/original/README.md))
 does it on a computer, from clips and a list of where the barks are.
 
