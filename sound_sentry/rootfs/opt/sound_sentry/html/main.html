@@ -468,10 +468,20 @@
     }
     if (played >= 0) { g.fillStyle = css('--text'); g.fillRect(Math.min(w - 1, played), 0, 1, h); }
   }
-  // Clips are only read for the cards that come into view.
-  const waveSeen = 'IntersectionObserver' in window ? new IntersectionObserver(items => {
-    for (const item of items) if (item.isIntersecting) { waveSeen.unobserve(item.target); item.target.loadWave(); }
-  }, {rootMargin: '300px'}) : null;
+  // The waves are fetched one after the other, newest event first, so a long list does
+  // not ask for every clip at once. (Waiting for a card to come into view was tried: inside
+  // Home Assistant's frame the browser did not always report it.)
+  const waveQueue = [];
+  let waveBusy = false;
+  async function nextWave() {
+    if (waveBusy) return;
+    waveBusy = true;
+    while (waveQueue.length) {
+      const canvas = waveQueue.shift();
+      if (canvas.isConnected) await canvas.loadWave();
+    }
+    waveBusy = false;
+  }
   function waveOf(ev, audio) {
     const canvas = el('canvas', 'wave');
     canvas.title = t('waveTip');
@@ -493,7 +503,8 @@
       if (audio.readyState >= 1) seek();
       else { audio.addEventListener('loadedmetadata', seek, {once: true}); audio.load(); }
     });
-    if (waveSeen) waveSeen.observe(canvas); else setTimeout(canvas.loadWave, 0);
+    waveQueue.push(canvas);
+    setTimeout(nextWave, 0);                               // once the card is on the page
     return canvas;
   }
   // ---- the input level over the last minutes ------------------------------------------------

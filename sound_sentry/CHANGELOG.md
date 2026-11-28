@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.1
+- Fixed: inside Home Assistant the waves of the clips were not drawn.
+
 ## 0.16.0
 - **Sound waves.** Every event shows the wave of its clip, with a line at the moment the
   App reacted to and a moving line while it plays; tap the wave to play from there.
