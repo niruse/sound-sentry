@@ -138,7 +138,8 @@
       noEvents:'No events yet. They appear here with their sound, pictures and videos.',
       sure:'sure', direction:'direction', barks:'barks', whatWasIt:'What was it?', other:'Something else',
       noClip:'No sound clip for this event.',
-      barkAt:(s) => `The trigger is ${s} s into the sound; playback starts 3 s before it.`,
+      barkAt:(s) => `The moment it reacted to is ${s} s into the clip. The clip is played louder than it was recorded.`,
+      playMoment:(at) => `Play the moment (${at})`,
       videosCarry:'The videos carry this sound: play a video to see and hear the moment together.',
       second:'Second opinion (YAMNet)', heard:'heard', dog:'dog', babyCry:'baby cry', aDog:'a dog', aBaby:'a baby crying',
       kindManual:'recorded by hand', kindUnknown:'loud sound, not recognised',
@@ -164,7 +165,8 @@
       noEvents:'אין עדיין אירועים. הם יופיעו כאן עם ההקלטה, התמונות והסרטונים.',
       sure:'ודאות', direction:'כיוון', barks:'נביחות', whatWasIt:'מה זה היה?', other:'משהו אחר',
       noClip:'אין הקלטת קול לאירוע הזה.',
-      barkAt:(s) => `הרגע שזוהה נמצא ${s} שניות מתחילת ההקלטה; הניגון מתחיל 3 שניות לפניו.`,
+      barkAt:(s) => `הרגע שזוהה נמצא ${s} שניות מתחילת ההקלטה. הקליפ מנוגן חזק יותר ממה שהוקלט.`,
+      playMoment:(at) => `נגן את הרגע (${at})`,
       videosCarry:'הסרטונים כוללים את הקול הזה: נגן סרטון כדי לראות ולשמוע את הרגע יחד.',
       second:'דעה שנייה (YAMNet)', heard:'נשמע', dog:'כלב', babyCry:'בכי תינוק', aDog:'כלב', aBaby:'תינוק בוכה',
       kindManual:'הוקלט ידנית', kindUnknown:'רעש חזק, לא מזוהה',
@@ -190,7 +192,8 @@
       noEvents:'Событий пока нет. Они появятся здесь со звуком, снимками и видео.',
       sure:'уверенность', direction:'направление', barks:'лай', whatWasIt:'Что это было?', other:'Что-то другое',
       noClip:'У этого события нет записи звука.',
-      barkAt:(s) => `Момент срабатывания — на ${s}-й секунде записи; воспроизведение начинается за 3 с до него.`,
+      barkAt:(s) => `Момент срабатывания — на ${s}-й секунде записи. Запись воспроизводится громче, чем была записана.`,
+      playMoment:(at) => `Воспроизвести момент (${at})`,
       videosCarry:'В видео вставлен этот звук: включите видео, чтобы увидеть и услышать момент вместе.',
       second:'Второе мнение (YAMNet)', heard:'услышано', dog:'собака', babyCry:'плач ребёнка', aDog:'собака', aBaby:'плач ребёнка',
       kindManual:'записано вручную', kindUnknown:'громкий звук, не распознан',
@@ -362,11 +365,25 @@
       }
       if (ev.audio) {
         const a = el('audio');
-        a.controls = true; a.preload = 'none'; a.src = 'media/' + ev.audio;
+        // played louder than recorded (a quiet microphone is hard to hear on a phone);
+        // the kept file is not changed
+        a.controls = true; a.preload = 'none'; a.src = 'media/' + ev.audio + '?loud=1';
         const at = ev.audio_bark_at;
-        if (at != null) a.addEventListener('loadedmetadata', () => { a.currentTime = Math.max(0, at - 3); }, {once: true});
         card.append(a);
-        if (at != null) card.append(el('div', 'muted', t('barkAt', Math.round(at)) + (ev.sound_in_video ? ' ' + t('videosCarry') : '')));
+        if (at != null) {
+            // the clip plays from its start; this button goes to just before the moment
+            const from = Math.max(0, at - 3);
+            const note = el('div', 'muted');
+            const go = el('button', 'btn', t('playMoment', Math.floor(from / 60) + ':' + String(Math.floor(from % 60)).padStart(2, '0')));
+            go.type = 'button';
+            go.addEventListener('click', () => {
+              const seek = () => { a.currentTime = from; a.play().catch(() => {}); };
+              if (a.readyState >= 1) seek();
+              else { a.addEventListener('loadedmetadata', seek, {once: true}); a.load(); }
+            });
+            note.append(go, el('span', '', ' ' + t('barkAt', Math.round(at)) + (ev.sound_in_video ? ' ' + t('videosCarry') : '')));
+            card.append(note);
+        }
       } else {
         card.append(el('div', 'muted', t('noClip')));
       }

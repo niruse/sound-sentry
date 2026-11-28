@@ -1390,7 +1390,7 @@ class Page(BaseHTTPRequestHandler):
         elif path.endswith("/api/events") or path == "/api/events":
             self._send(200, "application/json", json.dumps(list_events(EVENTS)).encode())
         elif "/media/" in path or path.startswith("media/"):
-            self._file(path.rsplit("media/", 1)[1])
+            self._file(path.rsplit("media/", 1)[1], loud="loud=1" in self.path.partition("?")[2])
         else:
             self._send(404, "text/plain", b"not found")
 
@@ -1469,14 +1469,23 @@ class Page(BaseHTTPRequestHandler):
 
     KINDS = {"wav": "audio/wav", "jpg": "image/jpeg", "mp4": "video/mp4", "json": "application/json"}
 
-    def _file(self, name: str) -> None:
-        """One event file, with Range support (video players ask for byte ranges)."""
+    def _file(self, name: str, loud: bool = False) -> None:
+        """One event file, with Range support (video players ask for byte ranges).
+
+        loud: a sound clip is sent made louder for listening (see loud_wav).
+        """
         m = EVENT_RE.match(name)                 # also keeps the name inside the folder
         path = EVENTS / name
         if not m or not path.is_file():
             self._send(404, "text/plain", b"not found")
             return
-        size = path.stat().st_size
+        made = None
+        if loud and m[4] == "wav":
+            try:
+                made = loud_clip(path)
+            except OSError:
+                made = None
+        size = path.stat().st_size if made is None else len(made)
         span = parse_range(self.headers.get("Range"), size)
         if span is None:
             self.send_response(416)
@@ -1492,6 +1501,9 @@ class Page(BaseHTTPRequestHandler):
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()
         try:
+            if made is not None:
+                self.wfile.write(made[start:end + 1])
+                return
             with path.open("rb") as f:
                 f.seek(start)
                 left = end - start + 1
@@ -1503,6 +1515,57 @@ class Page(BaseHTTPRequestHandler):
                     left -= len(chunk)
         except OSError:
             pass                                  # the player closed the connection
+
+
+LOUD_PEAK = 0.9          # a clip played on the page has its loudest moment brought to this
+LOUD_MOST = 40.0         # ... but is never made more than this many times louder (32 dB)
+_LOUD: dict[str, tuple[float, bytes]] = {}     # the last few, so seeking does not redo the work
+_LOUD_LOCK = threading.Lock()
+
+
+def loud_wav(data: bytes) -> bytes:
+    """A sound clip made as loud as it can be without distortion, for listening.
+
+    A quiet microphone gives clips nobody can hear on a phone. The file that is
+    kept (and learned from) stays as recorded; this is only what the page plays.
+    Anything that is not 16-bit PCM is given back as it is.
+    """
+    import io as _io
+    try:
+        with wave.open(_io.BytesIO(data), "rb") as wf:
+            params = wf.getparams()
+            if params.sampwidth != 2:
+                return data
+            samples = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+    except (wave.Error, EOFError, ValueError):
+        return data
+    peak = int(np.abs(samples.astype(np.int32)).max()) if samples.size else 0
+    if peak == 0:
+        return data
+    times = min(LOUD_MOST, LOUD_PEAK * 32767 / peak)
+    if times < 1.2:
+        return data
+    louder = np.clip(samples.astype(np.float32) * times, -32768, 32767).astype(np.int16)
+    out = _io.BytesIO()
+    with wave.open(out, "wb") as wf:
+        wf.setparams(params)
+        wf.writeframes(louder.tobytes())
+    return out.getvalue()
+
+
+def loud_clip(path: Path) -> bytes:
+    """loud_wav of a file, remembered for the last few files."""
+    stamp = path.stat().st_mtime
+    with _LOUD_LOCK:
+        kept = _LOUD.get(path.name)
+        if kept and kept[0] == stamp:
+            return kept[1]
+    data = loud_wav(path.read_bytes())
+    with _LOUD_LOCK:
+        _LOUD[path.name] = (stamp, data)
+        for old in list(_LOUD)[:-4]:
+            del _LOUD[old]
+    return data
 
 
 def os_threads() -> dict[int, tuple[str, float]]:

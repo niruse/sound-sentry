@@ -461,6 +461,33 @@ assert sentry.parse_range("bytes=-3", 10) == (7, 9, True)
 assert sentry.parse_range("bytes=0-999", 10) == (0, 9, True)
 assert sentry.parse_range("bytes=20-30", 10) is None
 assert sentry.parse_range("bytes=x-y", 10) is None
+# -- a clip made louder for listening
+import io as io_bytes  # noqa: E402
+import wave as wave_bytes  # noqa: E402
+
+
+def wav_of(values, width=2):
+    out = io_bytes.BytesIO()
+    with wave_bytes.open(out, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(width)
+        wf.setframerate(8000)
+        wf.writeframes(np.asarray(values, dtype=np.int16 if width == 2 else np.int8).tobytes())
+    return out.getvalue()
+
+
+def peak_of(data):
+    with wave_bytes.open(io_bytes.BytesIO(data), "rb") as wf:
+        assert wf.getframerate() == 8000 and wf.getnchannels() == 1
+        return int(np.abs(np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.int32)).max())
+
+
+quiet_clip = wav_of([0, 500, -1000, 250])                      # about 30 dB under full scale
+assert peak_of(sentry.loud_wav(quiet_clip)) == int(1000 * 0.9 * 32767 / 1000)      # the peak goes to 0.9
+assert peak_of(sentry.loud_wav(wav_of([0, 10, -20]))) == 800                       # never more than 40 times
+loud_already = wav_of([0, 30000, -100])
+assert sentry.loud_wav(loud_already) == loud_already and sentry.loud_wav(wav_of([0, 0])) == wav_of([0, 0])
+assert sentry.loud_wav(b"not a wav") == b"not a wav" and sentry.loud_wav(wav_of([1, 2], 1)) == wav_of([1, 2], 1)
 print("range ok")
 
 

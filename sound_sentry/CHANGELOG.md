@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.2
+- **Clips can be heard.** The page plays each sound clip as loud as it can be without
+  distortion (up to 32 dB louder), so a quiet microphone's clips are audible on a phone.
+  The kept file is not changed, and learning still uses it as recorded.
+- A clip now plays from its start. The player no longer jumps by itself to just before
+  the moment; a **Play the moment** button does that.
+
 ## 0.14.1
 - **Much less processor use.** The App kept about three processor cores busy doing
   nothing: helper threads of PyTorch, waiting by spinning. They are no longer started.
