@@ -20,8 +20,9 @@ grew out of; until version 0.11 the App itself was called Woofalytics.
 2. Start the App. Its log lists the microphones it sees and which one it uses. With
    no microphone it waits and checks again every 30 seconds; nothing has to be
    restarted after plugging one in.
-3. Several microphones? Put part of the wanted one's name (as the log shows it) in
-   the `device` option.
+3. Several microphones connected and you want one of them? Put part of its name (as
+   the log shows it) in the `device` option. To listen to several at once, see
+   [Several microphones](#several-microphones).
 
 Runs on 64-bit machines (`aarch64`: Raspberry Pi 4/5, Home Assistant Green/Yellow,
 ODROID; `amd64`: Intel/AMD PCs and VMs). 32-bit systems are not supported — PyTorch
@@ -74,6 +75,37 @@ What that means for this App:
 - **Where to put it:** facing the place the barking comes from, away from a TV or a
   speaker. The model answers to sharp, loud, bark-like sounds — on the test install a
   crying baby was confirmed as a bark once the confirmation was loosened to 2 windows.
+
+## Several microphones
+Leave `microphones` empty and the App listens to one microphone. To listen to several at
+once, list them:
+
+```yaml
+microphones:
+  - name: Yard
+    device: usb-Andrea          # a part of the microphone's name, as the log shows it
+  - name: Nursery
+    device: usb-Generic
+    gain_db: 10                 # optional, as are volume and cameras
+    cameras:
+      - camera.nursery
+```
+
+- Each microphone has a listener of its own; the name is shown on its events and sent
+  with the Home Assistant event (`microphone`).
+- Each gets three sensors: `<name> microphone`, `<name> input level` and
+  `<name> bark probability`. The App's own sensors (Barking, the sound sensors, the event)
+  react to every microphone; its Microphone, Input level and Bark probability show the
+  first one in the list.
+- `cameras` are the cameras for what that microphone hears, unless the sound has cameras
+  of its own (the Sounds tab), which come first.
+- A microphone takes only a device that matches its `device` and that no other
+  microphone in the list has taken. One that is not plugged in shows "not connected"
+  and is looked for again every 30 seconds.
+- With a list, the single-microphone options `device`, `microphone_volume` and `gain_db`
+  are not used.
+- Every microphone costs about as much processor as the first (most of it is the bark
+  model). The Status tab shows the time the model takes for each.
 
 ## What you get (MQTT, device "Sound Sentry")
 - **Barking** (binary sensor): on for 10 s after a confirmed bark (3 of the last 5

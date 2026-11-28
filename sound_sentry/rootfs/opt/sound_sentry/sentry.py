@@ -43,6 +43,7 @@ import torchaudio.transforms as T
 
 from detectors import Watch, event_types, listening, sound_discovery, worth_asking
 from event_filter import EventFilter
+from microphones import Claims, Recorder, Requests, Stamps, gone_topics, mic_discovery, mic_list
 from second_opinion import Judge, level_db
 from sounds import OTHER, Sounds
 
@@ -248,8 +249,17 @@ class Mqtt:
         for topic, cfg in entities.items():
             cfg = {k: v for k, v in {**cfg, **avail, "device": dev}.items() if v is not None}
             self.client.publish(f"homeassistant/{topic}", json.dumps(cfg), retain=True)
+        for topic in GONE_MICS:                 # microphones that are no longer listed
+            self.client.publish(f"homeassistant/{topic}", "", retain=True)
+        for topic, cfg in mic_discovery(MICS, self.BASE).items():
+            self.client.publish(f"homeassistant/{topic}", json.dumps(
+                {**cfg, **avail, "device": {"identifiers": ["sound_sentry"]}}), retain=True)
         self.client.publish(f"{self.BASE}/status", "online", retain=True)
         self.announce_sounds(with_event=False)
+        for row in STATE.mic_rows():
+            for key in ("microphone", "level"):
+                if row.get(key) is not None and any(m["id"] == row["id"] and m["listed"] for m in MICS):
+                    self.client.publish(f"{self.BASE}/mic/{row['id']}/{key}", str(row[key]), retain=True)
         for topic, value in STATE.retained().items():
             self.client.publish(f"{self.BASE}/{topic}", value, retain=True)
 
@@ -306,6 +316,7 @@ class State:
         self.lock = threading.Lock()
         self.probs: list[float] = []
         self.values = {"barking": "OFF", "microphone": "starting", "self_test": "running"}
+        self.mics: dict[str, dict] = {}      # per microphone: name, microphone, level, probs
 
     def retained(self) -> dict:
         with self.lock:
@@ -314,6 +325,26 @@ class State:
     def set(self, key: str, value: str) -> None:
         with self.lock:
             self.values[key] = value
+
+    def mic(self, mic: dict, key: str, value) -> None:
+        with self.lock:
+            self.mics.setdefault(mic["id"], {"name": mic["name"], "probs": []})[key] = value
+
+    def add_prob(self, mic: dict, p: float) -> float:
+        """Note one window's bark probability; gives the highest of the last 2 seconds."""
+        with self.lock:
+            row = self.mics.setdefault(mic["id"], {"name": mic["name"], "probs": []})
+            row["probs"] = (row["probs"] + [p])[-25:]
+            if mic["first"]:
+                self.probs = row["probs"]
+            return max(row["probs"])
+
+    def mic_rows(self) -> list[dict]:
+        with self.lock:
+            return [{"id": ident, "name": row.get("name"), "microphone": row.get("microphone"),
+                     "level": row.get("level"), "work_ms": row.get("work_ms"),
+                     "bark_probability": max(row["probs"][-16:]) if row.get("probs") else 0}
+                    for ident, row in self.mics.items()]
 
 
 STATE = State()
@@ -363,8 +394,14 @@ def event_stamp(when: dt.datetime | None = None) -> str:
     return f"{when or dt.datetime.now():%Y%m%d-%H%M%S}"
 
 
+def next_stamp(stamp: str) -> str:
+    """The event name one second later (two microphones never share a name)."""
+    return event_stamp(dt.datetime.strptime(stamp, "%Y%m%d-%H%M%S") + dt.timedelta(seconds=1))
+
+
 def note_event(folder: Path, event: str, probability: float, direction: int | None,
-               audio_bark_at: float | None = None, kind: str = "bark") -> dict:
+               audio_bark_at: float | None = None, kind: str = "bark",
+               microphone: str | None = None) -> dict:
     """Create or update <event>.json: the strongest probability, the bark count.
 
     kind is what started the event: a sound's id ("bark"), "manual" for the Record
@@ -376,6 +413,8 @@ def note_event(folder: Path, event: str, probability: float, direction: int | No
     except (OSError, ValueError):
         meta = {"barks": 0, "probability": 0.0, "direction": None, "kind": kind,
                 "audio_bark_at": audio_bark_at, "bark_epoch": round(time.time(), 2)}
+        if microphone:
+            meta["microphone"] = microphone
     meta["barks"] = int(meta.get("barks", 0)) + 1
     if probability >= float(meta.get("probability") or 0):
         meta["probability"] = round(float(probability), 2)
@@ -402,7 +441,8 @@ def list_events(folder: Path) -> list[dict]:
         ev = events.setdefault(m[1], {"id": m[1], "audio": None, "pictures": [], "videos": [],
                                       "barks": None, "probability": None, "direction": None,
                                       "audio_bark_at": None, "sound_in_video": None,
-                                      "label": None, "second_opinion": None, "kind": "bark"})
+                                      "label": None, "second_opinion": None, "kind": "bark",
+                                      "microphone": None})
         kind = m[4]
         if kind == "wav" and not m[2]:
             ev["audio"] = name
@@ -410,7 +450,7 @@ def list_events(folder: Path) -> list[dict]:
             try:
                 meta = json.loads((folder / name).read_text())
                 for key in ("barks", "probability", "direction", "audio_bark_at", "sound_in_video",
-                            "second_opinion"):
+                            "second_opinion", "microphone"):
                     ev[key] = meta.get(key)
                 ev["kind"] = meta.get("kind") or "bark"
                 ev["label"] = SOUNDS.normalise_label(meta.get("label"))
@@ -464,7 +504,12 @@ def move_old_events(old: Path, new: Path) -> int:
 # temporary file.
 SOUNDS = Sounds(Path("/data/sounds.json"))
 # Set by the page's "Record now" button; the listener saves a clip when it sees it.
-RECORD = threading.Event()
+RECORD = Requests()          # the Record button, per microphone
+MICS: list[dict] = []        # the microphones listened to (set in main)
+GONE_MICS: list[str] = []    # discovery topics of microphones no longer listed
+CLAIMS = Claims()            # which source each listed microphone has
+STAMPS = Stamps()            # event names two microphones never share
+LAST_BARK = [0.0]            # when the last bark was, whichever microphone heard it
 
 
 def read_label(folder: Path, event: str) -> str | None:
@@ -670,14 +715,19 @@ class Cameras:
     # A video for a sound that asks for one while the options set no length.
     DEFAULT_RECORD = 20
 
-    def plan(self, sound: dict | None) -> tuple[list[str], int]:
+    def plan(self, sound: dict | None, mic: dict | None = None) -> tuple[list[str], int]:
         """The cameras and the video length (0 = pictures only) for one sound.
 
         A sound may name its own cameras ([] = none) and say whether it wants a
-        video; what it leaves open comes from the App's options.
+        video; what it leaves open comes from the microphone that heard it, when
+        that one has cameras of its own, and then from the App's options.
         """
         sound = sound or {}
-        cams = self.cams if sound.get("cameras") is None else list(sound["cameras"])
+        near = [c for c in (mic or {}).get("cameras") or [] if re.fullmatch(r"camera\.[a-z0-9_]+", c)]
+        if sound.get("cameras") is not None:
+            cams = list(sound["cameras"])
+        else:
+            cams = near or self.cams
         video = sound.get("video")
         if video is None:
             return cams, self.record
@@ -889,12 +939,39 @@ def quiet_alsa() -> None:
         pass
 
 
-def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
-    import pyaudio
-
-    quiet_alsa()
-
+def shared_parts(opts: dict, mqtt: Mqtt) -> dict:
+    """What every microphone's listener uses together: the cameras and the general model."""
     cameras = Cameras(opts, mqtt)
+    Page.cameras = cameras                   # the page lists Home Assistant's cameras
+    judge = Judge(HERE / "models" / "yamnet.tflite")
+    if judge.available:
+        LOG.info("General model: YAMNet is ready (%d kinds of sound)", len(judge.labels))
+    else:
+        LOG.warning("The general model is not available: %s", judge.why)
+    return {"cameras": cameras, "judge": judge}
+
+
+def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
+                 shared: dict | None = None) -> None:
+    mic = mic or mic_list(opts)[0]
+    shared = shared or shared_parts(opts, mqtt)
+    cameras, judge = shared["cameras"], shared["judge"]
+    tag = f"[{mic['name']}] " if mic["listed"] else ""
+    heard_by = mic["name"] or None
+    opinion = bool(opts.get("second_opinion", True))
+
+    def tell(key: str, value: str) -> None:
+        """A value of this microphone: to the page, and to its sensors."""
+        STATE.mic(mic, key, value)
+        if mic["first"]:
+            STATE.set(key, value)
+            mqtt.publish(key, value)
+        if mic["listed"]:
+            mqtt.publish(f"mic/{mic['id']}/{key}", value)
+
+    def new_event() -> str:
+        return STAMPS.take(mic["id"], event_stamp(), next_stamp)
+
     cfg = detection_settings(opts)
     threshold = cfg["threshold"]
     LOG.info("Detection: %s", cfg)
@@ -906,23 +983,16 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     keep_events = int(opts.get("keep_events", 100))
     before = int(opts.get("clip_seconds_before", 15) * 100)
     after = int(opts.get("clip_seconds_after", 15) * 100)
-    Page.cameras = cameras                   # the page lists Home Assistant's cameras
     longest = max([cameras.plan(s)[1] for s in SOUNDS.all()] + [cameras.record])
     if longest and cameras.sound and opts.get("save_clips", True):
         # the sound clip must last as long as the videos it goes into
         after = max(after, (longest + 8) * 100)
     last_prob_pub = 0.0
-    last_bark_ref = [0.0]
-    wanted = str(opts.get("device") or "")
-    volume = int(opts.get("microphone_volume", 0) or 0)
-    gain = 10 ** (float(opts.get("gain_db", 0) or 0) / 20)
-    judge = None
-    if opts.get("second_opinion", True):
-        judge = Judge(HERE / "models" / "yamnet.tflite")
-        if judge.available:
-            LOG.info("Second opinion: YAMNet is ready (%d kinds of sound)", len(judge.labels))
-        else:
-            LOG.warning("Second opinion is not available: %s", judge.why)
+    last_bark_ref = LAST_BARK
+    wanted = mic["device"]
+    volume = mic["volume"]
+    gain = 10 ** (mic["gain_db"] / 20)
+    work, windows = 0.0, 0                  # seconds the bark model took, over how many windows
     judged: list[str] = []                  # events already given to the judge
     watch = Watch()                         # the catalog sounds: which were just heard
     look_at, look_peak = 0.0, -120.0        # the general model looks twice a second
@@ -953,49 +1023,66 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
             LOG.warning("Second opinion on %s failed: %s", event, err)
     while True:
         mics = real_sources()
-        source = pick_source(mics, wanted)
-        if mics:
+        if mic["listed"]:
+            source = CLAIMS.take(mic["id"], mics, wanted)
+        else:
+            source = pick_source(mics, wanted)
+        if mics and mic["first"]:
             LOG.info("Microphones: %s", [f"{n} ({c} ch)" for n, c in mics.items()])
-            if wanted and source and wanted.lower() not in source.lower():
-                LOG.warning("No microphone matches device '%s'; using %s", wanted, source)
+        if mics and not mic["listed"] and wanted and source and wanted.lower() not in source.lower():
+            LOG.warning("No microphone matches device '%s'; using %s", wanted, source)
         if source is None:
-            STATE.set("microphone", "not connected")
-            mqtt.publish("microphone", "not connected")
-            LOG.warning("No microphone on the audio service - plug one in; "
-                        "checking again in 30 s")
+            tell("microphone", "not connected")
+            if mic["listed"] and mics:
+                LOG.warning("%sNo free microphone has '%s' in its name; checking again in 30 s", tag, wanted)
+            else:
+                LOG.warning("%sNo microphone on the audio service - plug one in; "
+                            "checking again in 30 s", tag)
             time.sleep(30)
             continue
-        os.environ["PULSE_SOURCE"] = source      # record THAT mic, not the default
         was = source_volume(source)
         if volume > 0:
             set_source_volume(source, volume)
-        LOG.info("Microphone volume: %s%s%s", was or "unknown",
+        LOG.info("%sMicrophone volume: %s%s%s", tag, was or "unknown",
                  f", set to {volume}%" if volume > 0 else " (left as it is)",
-                 f", software gain {float(opts.get('gain_db', 0) or 0):.0f} dB" if gain != 1 else "")
-        pa = pyaudio.PyAudio()
-        idx, name = find_device(pa, wanted)
-        if idx is None:
-            STATE.set("microphone", "not connected")
-            mqtt.publish("microphone", "not connected")
-            LOG.warning("No microphone found - plug one in; retrying in 30 s")
-            pa.terminate()
-            time.sleep(30)
-            continue
-        try:
-            stream = pa.open(format=pyaudio.paInt16, channels=CHANNELS, rate=FS,
-                             frames_per_buffer=CHUNK, input=True, input_device_index=idx)
-        except Exception as err:  # noqa: BLE001
-            LOG.warning("Could not open %s: %s; retrying in 30 s", name, err)
-            pa.terminate()
-            time.sleep(30)
-            continue
-        STATE.set("microphone", source)
-        mqtt.publish("microphone", source)
+                 f", software gain {mic['gain_db']} dB" if gain != 1 else "")
+        pa = None
+        if mic["listed"]:
+            # several at once: each is recorded by name, through the audio service's recorder
+            try:
+                stream, name = Recorder(source, FS, CHANNELS), "parec"
+            except OSError as err:
+                LOG.warning("%sCould not start the recorder: %s; retrying in 30 s", tag, err)
+                CLAIMS.release(mic["id"])
+                time.sleep(30)
+                continue
+        else:
+            import pyaudio
+
+            quiet_alsa()
+            os.environ["PULSE_SOURCE"] = source      # record THAT mic, not the default
+            pa = pyaudio.PyAudio()
+            idx, name = find_device(pa, wanted)
+            if idx is None:
+                tell("microphone", "not connected")
+                LOG.warning("No microphone found - plug one in; retrying in 30 s")
+                pa.terminate()
+                time.sleep(30)
+                continue
+            try:
+                stream = pa.open(format=pyaudio.paInt16, channels=CHANNELS, rate=FS,
+                                 frames_per_buffer=CHUNK, input=True, input_device_index=idx)
+            except Exception as err:  # noqa: BLE001
+                LOG.warning("Could not open %s: %s; retrying in 30 s", name, err)
+                pa.terminate()
+                time.sleep(30)
+                continue
+        tell("microphone", source)
         has_direction = mics.get(source, 1) >= 2
-        LOG.info("Listening on %s (via %s), %s", source, name,
+        LOG.info("%sListening on %s (via %s), %s", tag, source, name,
                  "with direction" if has_direction else
                  "one channel: barks are detected, direction is not available")
-        if not has_direction:
+        if not has_direction and mic["first"]:
             mqtt.publish("direction", "None")   # HA: unknown
         checked = time.time()
         history: list[bytes] = []
@@ -1040,8 +1127,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                 started = None
                 window_db = level_db(stereo.astype(np.float32) / 32768.0)
                 if saving_until is None:
-                    if RECORD.is_set():
-                        RECORD.clear()
+                    if RECORD.take(mic["id"]):
                         started = "manual"
                     elif unknown_limit > 0 and background is not None and time.time() - heard_since > 30:
                         if window_db > background + 20 and window_db > -30 and not loud_at:
@@ -1058,8 +1144,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                                 unknown_last = time.time()
                                 started = "unknown"
                             loud_at = 0.0
-                elif RECORD.is_set():
-                    RECORD.clear()                    # a clip is being collected already
+                else:
+                    RECORD.take(mic["id"])            # a clip is being collected already
                 if background is None:
                     background = window_db
                 elif not loud_at:
@@ -1067,58 +1153,63 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                 # -- the catalog sounds: twice a second the general model is shown the
                 #    last second, when that second stands out from the room at all
                 look_peak = max(look_peak, window_db)
-                if judge is not None and judge.available and time.time() - look_at >= 0.5:
-                    wanted, peak_db = listening(SOUNDS.all()), look_peak
+                if judge.available and time.time() - look_at >= 0.5:
+                    sounds_on, peak_db = listening(SOUNDS.all()), look_peak
                     look_at, look_peak = time.time(), -120.0
                     heard_now = []
-                    if wanted and worth_asking(peak_db, background) and len(history) >= 98:
+                    if sounds_on and worth_asking(peak_db, background) and len(history) >= 98:
                         second = np.frombuffer(b"".join(history[-98:]), dtype=np.int16).reshape((-1, CHANNELS))
                         mono = torch.from_numpy(second.astype(np.float32).mean(axis=1) / 32768.0)
                         scores = judge.classify(det.resample(mono).numpy())
-                        heard_now = watch.update(wanted, scores, judge.index, look_at)
-                    elif wanted:
-                        watch.miss(wanted)
+                        heard_now = watch.update(sounds_on, scores, judge.index, look_at)
+                    elif sounds_on:
+                        watch.miss(sounds_on)
                     for sound, score in heard_now:
-                        event = clip_event or event_stamp()
+                        event = clip_event or new_event()
                         last_event_at, loud_at = time.time(), 0.0
-                        note_event(clips, event, score, None, round(len(history) / 100, 1), kind=sound["id"])
-                        LOG.info("HEARD %s (%.2f): event %s", sound["id"], score, event)
-                        cams, seconds = cameras.plan(sound)
+                        note_event(clips, event, score, None, round(len(history) / 100, 1), kind=sound["id"],
+                                   microphone=heard_by)
+                        LOG.info("%sHEARD %s (%.2f): event %s", tag, sound["id"], score, event)
+                        cams, seconds = cameras.plan(sound, mic)
                         cameras.on_bark(event, cams=cams, record=seconds)
                         mqtt.pulse(sound["id"], cfg["barking_seconds"])
                         mqtt.publish("event", {"event_type": sound["id"], "probability": round(score, 2),
-                                               "direction": None}, retain=False)
+                                               "direction": None, "microphone": heard_by}, retain=False)
                         if opts.get("save_clips", True) and saving_until is None:
                             saving_until, clip_event = len(history) + after, event
                 if started:
-                    event = event_stamp()
-                    note_event(clips, event, 0.0, None, round(len(history) / 100, 1), kind=started)
+                    event = new_event()
+                    note_event(clips, event, 0.0, None, round(len(history) / 100, 1), kind=started,
+                               microphone=heard_by)
                     LOG.info("%s clip %s", "Recorded on request:" if started == "manual"
                              else "A loud sound nothing recognised:", event)
                     saving_until, clip_event = len(history) + after, event
-                    if judge is not None and judge.available:
+                    if opinion and judge.available:
                         judge_wait.append([event, 100])
+                began = time.perf_counter()
                 p = det.probability(stereo)
+                work, windows = work + time.perf_counter() - began, windows + 1
                 if p is None:
                     continue
-                with STATE.lock:
-                    STATE.probs = (STATE.probs + [p])[-25:]
+                peak = STATE.add_prob(mic, p)
                 now = time.time()
                 if now - last_prob_pub >= 2:
-                    with STATE.lock:
-                        peak = max(STATE.probs) if STATE.probs else 0.0
-                    mqtt.publish("probability", f"{peak * 100:.0f}")
+                    if mic["first"]:
+                        mqtt.publish("probability", f"{peak * 100:.0f}")
+                    if mic["listed"]:
+                        mqtt.publish(f"mic/{mic['id']}/probability", f"{peak * 100:.0f}")
                     last_prob_pub = now
                     level = level_db(np.array([loudest / 32768.0]))
-                    STATE.set("level", f"{level:.0f}")
-                    mqtt.publish("level", f"{level:.0f}")
+                    tell("level", f"{level:.0f}")
+                    STATE.mic(mic, "work_ms", round(1000 * work / max(windows, 1), 1))
+                    work, windows = 0.0, 0
                     loudest_ever, loudest = max(loudest_ever, loudest), 0
                     if not quiet_warned and now - listening_since > 180:
                         quiet_warned = True
                         heard = level_db(np.array([loudest_ever / 32768.0]))
                         if heard < -30:
                             LOG.warning(
-                                "The microphone is very quiet: the loudest moment in 3 minutes was "
+                                tag + "The microphone is very quiet: the loudest moment in 3 minutes was "
                                 "%.0f dB (0 dB is full scale; the model was trained near 0). Barks "
                                 "this quiet are judged badly. Try a higher microphone_volume or "
                                 "gain_db (about %d) and listen to a clip: both raise the noise as "
@@ -1127,22 +1218,22 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                 recent = (recent + [1 if p >= threshold else 0])[-cfg["confirm_windows"]:]
                 if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None
-                    LOG.info("BARK p=%.2f direction=%s", p, doa)
+                    LOG.info("%sBARK p=%.2f direction=%s", tag, p, doa)
                     # A bark while a clip is still being collected belongs to that
                     # clip's event, so its sound and its pictures stay together.
-                    event = clip_event or event_stamp()
+                    event = clip_event or new_event()
                     last_event_at, loud_at = time.time(), 0.0
-                    note_event(clips, event, p, doa, round(len(history) / 100, 1))
-                    cams, seconds = cameras.plan(SOUNDS.get("bark"))
+                    note_event(clips, event, p, doa, round(len(history) / 100, 1), microphone=heard_by)
+                    cams, seconds = cameras.plan(SOUNDS.get("bark"), mic)
                     cameras.on_bark(event, cams=cams, record=seconds)
-                    if judge is not None and judge.available and event not in judged:
+                    if opinion and judge.available and event not in judged:
                         judged.append(event)
                         del judged[:-50]
                         judge_wait.append([event, 100])      # a second on, so the bark is in it
                     mqtt.publish("barking", "ON")
                     STATE.set("barking", "ON")
                     mqtt.publish("event", {"event_type": "bark", "probability": round(p, 2),
-                                           "direction": doa}, retain=False)
+                                           "direction": doa, "microphone": heard_by}, retain=False)
                     if doa is not None:
                         mqtt.publish("direction", str(doa))
                     last_bark = time.time()
@@ -1173,13 +1264,14 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                     saving_until = None
                     clip_event = None
         except Exception as err:  # noqa: BLE001 - unplugged mid-run: start over
-            LOG.warning("Microphone lost (%s); looking again in 10 s", err)
-            STATE.set("microphone", "not connected")
-            mqtt.publish("microphone", "not connected")
+            LOG.warning("%sMicrophone lost (%s); looking again in 10 s", tag, err)
+            tell("microphone", "not connected")
+            CLAIMS.release(mic["id"])
             try:
                 stream.close()
             finally:
-                pa.terminate()
+                if pa is not None:
+                    pa.terminate()
             time.sleep(10)
 
 
@@ -1223,6 +1315,7 @@ class Page(BaseHTTPRequestHandler):
                 "threshold": self.threshold,
                 "microphone": vals.get("microphone"),
                 "level": vals.get("level"),
+                "microphones": STATE.mic_rows(),
                 "version": os.environ.get("SENTRY_VERSION"),
                 "self_test": vals.get("self_test")}).encode())
         elif path.endswith("/api/sounds") or path == "/api/sounds":
@@ -1272,7 +1365,7 @@ class Page(BaseHTTPRequestHandler):
             LOG.info("Event %s labelled %s", event, label)
             self._json(200, {"ok": True, "id": event, "label": meta.get("label")})
         elif route == "record":
-            RECORD.set()
+            RECORD.ask([m["id"] for m in MICS] or ["main"])
             self._json(200, {"ok": True})
         else:
             self._sounds(body)
@@ -1381,6 +1474,19 @@ def main() -> None:
         torch.set_num_threads(1)     # tiny tensors: more threads only cost time
     except Exception:  # noqa: BLE001
         pass
+    global MICS, GONE_MICS  # noqa: PLW0603 - read by MQTT's announce and the page
+    MICS = mic_list(opts)
+    remembered = Path("/data/microphones.json")
+    try:
+        GONE_MICS = gone_topics([str(i) for i in json.loads(remembered.read_text())], MICS)
+    except (OSError, ValueError, TypeError):
+        GONE_MICS = []
+    try:
+        remembered.write_text(json.dumps([m["id"] for m in MICS if m["listed"]]))
+    except OSError:
+        pass
+    if MICS[0]["listed"]:
+        LOG.info("Microphones listed: %s", [f"{m['name']} ('{m['device']}')" for m in MICS])
     det = Detector()
     mqtt = Mqtt()
     Page.mqtt = mqtt
@@ -1391,7 +1497,10 @@ def main() -> None:
     STATE.set("self_test", summary)
     mqtt.publish("self_test", summary)
     mqtt.publish("self_test/attributes", result)
-    threading.Thread(target=capture_loop, args=(det, mqtt, opts), daemon=True).start()
+    shared = shared_parts(opts, mqtt)
+    for mic in MICS:        # a listener, with a model of its own, for every microphone
+        threading.Thread(target=capture_loop, daemon=True,
+                         args=(det if mic["first"] else Detector(), mqtt, opts, mic, shared)).start()
     ThreadingHTTPServer(("", 8000), Page).serve_forever()
 
 

@@ -133,7 +133,7 @@
   // ---- words, in three languages (Hebrew is laid out right to left) -------------------
   const T = {
     en: { live:'Live', events:'Events', sounds:'Sounds', status:'Status',
-      mic:'Microphone', level:'Input level', quiet:'very quiet', selftest:'Self-test', notConnected:'not connected',
+      mic:'Microphone', level:'Input level', quiet:'very quiet', selftest:'Self-test', notConnected:'not connected', work:'Bark model, per 80 ms of sound',
       threshold:'Threshold', probNow:'Bark probability now',
       noEvents:'No events yet. They appear here with their sound, pictures and videos.',
       sure:'sure', direction:'direction', barks:'barks', whatWasIt:'What was it?', other:'Something else',
@@ -155,7 +155,7 @@
       video:'Video', vidDefault:(on) => `as in the options (${on ? 'on' : 'off'})`, vidYes:'record', vidNo:'pictures only',
       add:'Add', version:'Version', sounds_:'Sounds', eventsKept:'Events kept' },
     he: { live:'חי', events:'אירועים', sounds:'קולות', status:'מצב',
-      mic:'מיקרופון', level:'עוצמת קלט', quiet:'שקט מאוד', selftest:'בדיקה עצמית', notConnected:'לא מחובר',
+      mic:'מיקרופון', level:'עוצמת קלט', quiet:'שקט מאוד', selftest:'בדיקה עצמית', notConnected:'לא מחובר', work:'מודל הנביחה, לכל 80 אלפיות שנייה',
       threshold:'סף', probNow:'הסתברות לנביחה כרגע',
       noEvents:'אין עדיין אירועים. הם יופיעו כאן עם ההקלטה, התמונות והסרטונים.',
       sure:'ודאות', direction:'כיוון', barks:'נביחות', whatWasIt:'מה זה היה?', other:'משהו אחר',
@@ -177,7 +177,7 @@
       video:'וידאו', vidDefault:(on) => `כמו בהגדרות (${on ? 'פעיל' : 'כבוי'})`, vidYes:'להקליט', vidNo:'תמונות בלבד',
       add:'הוסף', version:'גרסה', sounds_:'קולות', eventsKept:'אירועים שמורים' },
     ru: { live:'Сейчас', events:'События', sounds:'Звуки', status:'Состояние',
-      mic:'Микрофон', level:'Уровень входа', quiet:'очень тихо', selftest:'Самопроверка', notConnected:'не подключён',
+      mic:'Микрофон', level:'Уровень входа', quiet:'очень тихо', selftest:'Самопроверка', notConnected:'не подключён', work:'Модель лая, на 80 мс звука',
       threshold:'Порог', probNow:'Вероятность лая сейчас',
       noEvents:'Событий пока нет. Они появятся здесь со звуком, снимками и видео.',
       sure:'уверенность', direction:'направление', barks:'лай', whatWasIt:'Что это было?', other:'Что-то другое',
@@ -263,10 +263,17 @@
     const mic = live.microphone === 'not connected' ? t('notConnected') : live.microphone;
     const level = live.level == null || live.level === '' ? null
       : live.level + ' dB' + (Number(live.level) < -30 ? ' (' + t('quiet') + ')' : '');
+    // several microphones: a line for each, by its name
+    const mics = (live.microphones || []).filter(m => m.name);
+    const micRows = mics.map(m => [m.name, [m.microphone === 'not connected' ? t('notConnected') : m.microphone,
+      m.level == null || m.level === '' ? null : m.level + ' dB',
+      Math.round((m.bark_probability || 0) * 100) + '%'].filter(Boolean).join(' · ')]);
+    const work = (live.microphones || []).map(m => m.work_ms).filter(v => v != null);
     facts('live-facts', [[t('probNow'), live.bark_probability == null ? null : pct + '%'],
       [t('threshold'), live.threshold == null ? null : Math.round(live.threshold * 100) + '%'],
-      [t('level'), level], [t('mic'), mic]]);
-    facts('status-facts', [[t('mic'), mic], [t('level'), level], [t('selftest'), live.self_test],
+      ...(mics.length ? micRows : [[t('level'), level], [t('mic'), mic]])]);
+    facts('status-facts', [...(mics.length ? micRows : [[t('mic'), mic], [t('level'), level]]),
+      [t('work'), work.length ? work.map(v => v + ' ms').join(', ') : null], [t('selftest'), live.self_test],
       [t('version'), live.version], [t('sounds_'), sounds.filter(s => s.enabled).map(soundName).join(', ')],
       [t('eventsKept'), current.length]]);
   }
@@ -328,6 +335,7 @@
       if (ev.kind === 'manual') head.append(el('span', 'pill kind', t('kindManual')));
       else if (ev.kind === 'unknown') head.append(el('span', 'pill kind', t('kindUnknown')));
       else if (ev.kind && ev.kind !== 'bark') head.append(el('span', 'pill kind', labelName(ev.kind)));
+      if (ev.microphone) head.append(el('span', 'pill', ev.microphone));
       if (ev.probability) head.append(el('span', 'pill', Math.round(ev.probability * 100) + '% ' + t('sure')));
       if (ev.direction != null) head.append(el('span', 'pill', t('direction') + ' ' + ev.direction + '°'));
       if (ev.barks > 1) head.append(el('span', 'pill', ev.barks + ' ' + t('barks')));

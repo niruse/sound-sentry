@@ -39,6 +39,90 @@ assert sentry.pick_source(m, "").startswith("alsa_input.usb-Andrea")
 assert sentry.pick_source(m, "generic").endswith("mono-fallback")
 assert sentry.pick_source(m, "nothing").startswith("alsa_input.usb-Andrea")
 assert sentry.pick_source({}, "x") is None and sentry.parse_sources("") == {}
+# -- several microphones
+import io as io_mod  # noqa: E402
+import microphones as mics_mod  # noqa: E402
+
+one = mics_mod.mic_list({"device": "andrea", "microphone_volume": 27, "gain_db": 99})
+assert one == [{"id": "main", "name": "", "device": "andrea", "volume": 27, "gain_db": 40,
+                "cameras": None, "listed": False, "first": True}], one
+assert mics_mod.mic_list({})[0]["device"] == "" and mics_mod.mic_list({"microphones": []})[0]["id"] == "main"
+many = mics_mod.mic_list({"device": "ignored", "microphones": [
+    {"name": "Back Yard", "device": "Andrea", "cameras": ["camera.Yard", " "]},
+    {"name": "back-yard", "device": "x"},                 # the same id again: skipped
+    {"name": "  "}, "nonsense", {"name": "main"},          # no name; not an entry; the reserved id
+    {"name": "Nursery", "device": "generic", "volume": 300, "gain_db": "12", "cameras": []}]})
+assert [(x["id"], x["name"], x["device"], x["first"], x["listed"]) for x in many] == [
+    ("back_yard", "Back Yard", "Andrea", True, True), ("nursery", "Nursery", "generic", False, True)], many
+assert many[0]["cameras"] == ["camera.yard"] and many[1]["cameras"] is None
+assert many[1]["volume"] == 150 and many[1]["gain_db"] == 12 and many[0]["volume"] == 0
+assert mics_mod.slug("  Salon / Front-Door #2 ") == "salon_front_door_2" and mics_mod.slug("!!") == ""
+# a listed microphone takes only a free source that matches it
+claims = mics_mod.Claims()
+assert claims.take("back_yard", m, "andrea").startswith("alsa_input.usb-Andrea")
+assert claims.take("nursery", m, "andrea") is None                       # taken by the other one
+assert claims.take("nursery", m, "").endswith("mono-fallback")           # any FREE one
+assert claims.take("third", m, "") is None and claims.take("third", m, "nothing") is None
+assert claims.take("back_yard", m, "andrea").startswith("alsa_input.usb-Andrea")   # its own, again
+claims.release("back_yard")
+assert claims.take("third", m, "").startswith("alsa_input.usb-Andrea") and claims.take("x", {}, "") is None
+# two microphones never share an event name; one keeps its own
+stamps = mics_mod.Stamps()
+assert stamps.take("a", "20260301-235959", sentry.next_stamp) == "20260301-235959"
+assert stamps.take("a", "20260301-235959", sentry.next_stamp) == "20260301-235959"
+assert stamps.take("b", "20260301-235959", sentry.next_stamp) == "20260302-000000"
+assert stamps.take("c", "20260301-235959", sentry.next_stamp) == "20260302-000001"
+# the Record button: once for each microphone
+asked = mics_mod.Requests()
+asked.ask(["a", "b"])
+assert asked.take("a") and not asked.take("a") and asked.waiting() == {"b"} and not asked.take("c")
+# the recorder: exactly the frames asked for, an error when it ends
+started = []
+
+
+class FakeProc:
+    def __init__(self, args, **kw):
+        started.append(args)
+        self.stdout = io_mod.BytesIO(b"\x01\x02\x03\x04" * 5)
+        self.killed = False
+
+    def kill(self):
+        self.killed = True
+
+    def wait(self, timeout=None):
+        return 0
+
+
+rec = mics_mod.Recorder("alsa_input.usb-X", 44100, 2, popen=FakeProc)
+assert started[0][:2] == ["parec", "--device=alsa_input.usb-X"] and "--rate=44100" in started[0]
+assert "--channels=2" in started[0] and "--format=s16le" in started[0]
+assert rec.read(3, exception_on_overflow=False) == b"\x01\x02\x03\x04" * 3
+try:
+    rec.read(3)                                    # only 2 frames are left: the recorder ended
+    raise AssertionError("a short read must be an error")
+except OSError:
+    pass
+rec.close()
+assert rec.proc.killed
+# sensors: three per listed microphone, none for the single one; the ones that left are removed
+disc = mics_mod.mic_discovery(many, "sound_sentry")
+assert len(disc) == 6 and mics_mod.mic_discovery(one, "sound_sentry") == {}
+lvl = disc["sensor/sound_sentry/mic_nursery_level/config"]
+assert lvl["state_topic"] == "sound_sentry/mic/nursery/level" and lvl["name"] == "Nursery input level"
+assert lvl["unique_id"] == "sound_sentry_mic_nursery_level"
+assert mics_mod.gone_topics(["nursery", "garage"], many) == [
+    "sensor/sound_sentry/mic_garage_microphone/config", "sensor/sound_sentry/mic_garage_level/config",
+    "sensor/sound_sentry/mic_garage_probability/config"]
+assert mics_mod.gone_topics(["garage"], one)[0].endswith("mic_garage_microphone/config")
+# the page's rows
+state = sentry.State()
+state.mic(many[0], "microphone", "src-a")
+state.mic(many[1], "level", "-20")
+assert state.add_prob(many[0], 0.2) == 0.2 and state.add_prob(many[0], 0.9) == 0.9
+assert state.add_prob(many[1], 0.4) == 0.4 and state.probs == [0.2, 0.9]          # the first one's
+rows = state.mic_rows()
+assert [(r["id"], r["name"], r["microphone"], r["level"], r["bark_probability"]) for r in rows] == [
+    ("back_yard", "Back Yard", "src-a", None, 0.9), ("nursery", "Nursery", None, "-20", 0.4)], rows
 print("microphones ok")
 
 # -- how loud the microphone is
@@ -325,6 +409,10 @@ plan = sentry.Cameras({"cameras": ["camera.a", "camera.b"], "camera_record_secon
 assert plan.plan(None) == (["camera.a", "camera.b"], 0) and plan.plan({"cameras": None, "video": None}) == (["camera.a", "camera.b"], 0)
 assert plan.plan({"cameras": ["camera.c"], "video": True}) == (["camera.c"], 20)      # no length set: 20 s
 assert plan.plan({"cameras": [], "video": True}) == ([], 20) and plan.plan({"cameras": None, "video": False})[1] == 0
+near = {"cameras": ["camera.yard", "not a camera"]}
+assert plan.plan(None, near) == (["camera.yard"], 0)                                 # the microphone's own
+assert plan.plan({"cameras": ["camera.c"]}, near)[0] == ["camera.c"]                 # the sound's come first
+assert plan.plan({"cameras": []}, near)[0] == [] and plan.plan(None, {"cameras": None})[0] == ["camera.a", "camera.b"]
 long = sentry.Cameras({"cameras": [], "camera_record_seconds": 45}, mq)
 assert long.plan({"video": True}) == ([], 45) and long.plan({"cameras": ["camera.c"]}) == (["camera.c"], 45)
 shots = []
@@ -428,9 +516,8 @@ assert post("/api/sounds", {"action": "explode"})[0] == 400
 stored = sounds_mod.Sounds(sentry.SOUNDS.path, CATALOG)                                # read back from the file
 assert [x["id"] for x in stored.all()] == ["bark", "baby_cry", "doorbell"] and stored.get("baby_cry")["enabled"]
 assert sounds_mod.slug("  Door bell! ") == "door_bell" and sounds_mod.slug("9 lives") == "s_9_lives" and sounds_mod.slug("!!") == ""
-sentry.RECORD.clear()
-assert post("/api/record", {}) == (200, {"ok": True}) and sentry.RECORD.is_set()
-sentry.RECORD.clear()
+assert post("/api/record", {}) == (200, {"ok": True}) and sentry.RECORD.waiting() == {"main"}
+assert sentry.RECORD.take("main") and not sentry.RECORD.waiting()
 post("/api/label", {"id": "20260101-110000", "label": None})
 sentry.Page.allowed = sentry.INGRESS_ONLY
 assert post("/api/label", {"id": "20260101-110000", "label": "bark"})[0] == 403     # not the gateway

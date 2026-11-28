@@ -4,6 +4,14 @@ configuration:
     description: >-
       Part of the microphone's name, as the log shows it. Leave empty to use the
       first microphone found.
+  microphones:
+    name: Several microphones
+    description: >-
+      Leave empty to listen to one microphone. To listen to several, list each with a
+      name (it is written into its events and names its sensors) and device - a part of
+      the microphone's name as the log shows it. Optional per microphone: volume,
+      gain_db, and cameras (the cameras for what this microphone hears). With a list,
+      the options Microphone, Microphone volume and Extra gain above are not used.
   microphone_volume:
     name: Microphone volume (%)
     description: >-

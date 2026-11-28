@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0
+- **Several microphones.** List them in the new `microphones` option, each with a name
+  and a part of its device name; each gets a listener of its own, its name on its
+  events, its own sensors (microphone, input level, bark probability), and - if you
+  like - its own cameras. With the option empty nothing changes: one microphone, as
+  before. Every microphone costs about as much processor as the first.
+- The general model is always loaded, so catalog sounds are detected even with the
+  second opinion switched off.
+- The Status tab shows how long the bark model takes per 80 ms of sound.
+- Fixed: with a catalog sound switched on, the listener could stop for good when the
+  microphone was unplugged.
+
 ## 0.12.0
 - **The catalog sounds are detected live.** A sound you add from the general model's list
   (a baby crying, a door bell, glass...) and switch on is now listened for all the time:
