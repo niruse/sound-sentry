@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.2
+- Fixed: labelling an event threw the page back to the top and stopped whatever was
+  playing. The events list is no longer redrawn: a label changes only its own row of
+  buttons, and a new event is slipped in without touching the others.
+
 ## 0.15.1
 - Fixed: a sound of your own could not be given a name in Hebrew, Russian or any other
   non-Latin alphabet ("the name needs at least two letters or digits").

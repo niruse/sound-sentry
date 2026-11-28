@@ -341,9 +341,14 @@
           const j = await post('api/label', {id: ev.id, label: want});
           if (j.ok) {
             ev.label = j.label || null;
+            const now = current.find(e => e.id === ev.id);     // the list may have been fetched again
+            if (now) now.label = ev.label;
             buttons.forEach(x => x.classList.toggle('on', x.dataset.value === ev.label));
-            shown = JSON.stringify(current);                   // same list: no redraw, players go on
+            const c = cards.get(ev.id);                        // this row is already right: no redraw
+            if (c) c.lab = JSON.stringify([ev.label, labels, sounds.map(s => s.name), lang]);
+            shown = JSON.stringify([current, labels, lang, filter]);
             counts(); renderSounds();
+            if (filter !== 'all') renderEvents(true);          // it may no longer belong in this view
           }
         } catch (e) { /* left as it was */ }
         buttons.forEach(x => { x.disabled = false; });
@@ -370,16 +375,42 @@
     row.append(more, pick);
     return row;
   }
+  // The cards on the page, by event: {node, media, lab}. A card is built once and then left
+  // alone - redrawing it would stop its player and move the page - so a change of label
+  // replaces only the row of label buttons, and a new event is slipped in at its place.
+  const cards = new Map();
   function renderEvents(force) {
-    const key = JSON.stringify(current);
-    if (!force && key === shown) return;      // nothing new: leave players alone
+    const key = JSON.stringify([current, labels, lang, filter]);
+    if (!force && key === shown) return;      // nothing new
     shown = key;
     const box = $('events');
-    box.replaceChildren();
     counts();
     const list = current.filter(e => filter === 'all' || (filter === 'none' ? !e.label : e.label === filter));
+    const empty = box.querySelector('.empty');
+    if (empty) empty.remove();
+    const wanted = new Set(list.map(e => e.id));
+    for (const [id, c] of cards) if (!wanted.has(id)) { c.node.remove(); cards.delete(id); }
     if (!list.length) { box.append(el('div', 'card empty', t('noEvents'))); return; }
+    let before = null;
     for (const ev of list) {
+      const media = JSON.stringify([{...ev, label: null}, lang, names[lang] ? 1 : 0]);
+      const lab = JSON.stringify([ev.label, labels, sounds.map(s => s.name), lang]);
+      let c = cards.get(ev.id);
+      if (c && c.media === media) {
+        if (c.lab !== lab) { c.node.querySelector('.labels').replaceWith(labelRow(ev)); c.lab = lab; }
+      } else {
+        const node = buildCard(ev);
+        if (c) c.node.replaceWith(node);
+        else if (before) before.after(node);
+        else box.prepend(node);
+        c = {node, media, lab};
+        cards.set(ev.id, c);
+      }
+      before = c.node;
+    }
+  }
+  function buildCard(ev) {
+    {
       const card = el('div', 'card');
       const head = el('div', 'head');
       head.append(el('strong', '', when(ev.id)));
@@ -438,7 +469,7 @@
         card.append(grid);
       }
       card.append(labelRow(ev));
-      box.append(card);
+      return card;
     }
   }
   async function pollEvents() {
@@ -544,7 +575,12 @@
         sounds = j.sounds; labels = j.labels; sound = j.sound;
       }
       const r = await post('api/label', {id: ev.id, label: sound.id});
-      if (r.ok) { ev.label = r.label || null; renderFilter(); renderEvents(true); renderSounds(); }
+      if (r.ok) {
+        ev.label = r.label || null;
+        const now = current.find(e => e.id === ev.id);
+        if (now) now.label = ev.label;
+        renderFilter(); renderEvents(true); renderSounds();      // only this event's row of buttons changes
+      }
       else note.textContent = errText(r.error);
     } catch (e) { note.textContent = String(e); }
   }
