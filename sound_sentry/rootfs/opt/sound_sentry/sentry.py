@@ -65,7 +65,7 @@ def load_options() -> dict:
             "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30,
             "video_with_sound": True,
             "microphone_volume": 0, "gain_db": 0, "second_opinion": True,
-            "unknown_noise_per_day": 20,
+            "unknown_noise_per_day": 20, "languages": ["en"],
             "confirm_hits": 3, "confirm_windows": 5, "barking_seconds": 10,
             "min_seconds_between_events": 1, "max_events_per_minute": 4}
     try:
@@ -541,6 +541,19 @@ def catalog_names(folder: Path, catalog: list[str]) -> dict[str, list[str]]:
 
 
 NAMES: dict[str, list[str]] = {}     # set in main
+KNOWN_LANGUAGES = ("en", "he", "ru")
+LANGUAGES: list[str] = ["en"]        # the page's languages, from the options (set in main)
+
+
+def page_languages(opts: dict) -> list[str]:
+    """The languages the page offers, from the `languages` option: the known ones, in
+    the order given, each once. English alone when none is given."""
+    chosen: list[str] = []
+    for lang in opts.get("languages") or []:
+        lang = str(lang).strip().lower()
+        if lang in KNOWN_LANGUAGES and lang not in chosen:
+            chosen.append(lang)
+    return chosen or ["en"]
 
 
 def learned_now() -> set[str]:
@@ -1397,12 +1410,14 @@ class Page(BaseHTTPRequestHandler):
                 "microphone": vals.get("microphone"),
                 "level": vals.get("level"),
                 "microphones": STATE.mic_rows(),
+                "languages": LANGUAGES,
                 "version": os.environ.get("SENTRY_VERSION"),
                 "self_test": vals.get("self_test")}).encode())
         elif path.endswith("/api/sounds") or path == "/api/sounds":
             cams = self.cameras
             self._json(200, {"sounds": SOUNDS.all(), "labels": SOUNDS.labels(), "other": OTHER,
-                             "catalog": SOUNDS.catalog, "names": NAMES,
+                             "catalog": SOUNDS.catalog, "languages": LANGUAGES,
+                             "names": {lang: names for lang, names in NAMES.items() if lang in LANGUAGES},
                              "training": TRAINER.status() if TRAINER is not None else {},
                              "cameras": cams.available() if cams is not None else [],
                              "default_cameras": cams.cams if cams is not None else [],
@@ -1763,8 +1778,10 @@ def main() -> None:
     except Exception as err:  # noqa: BLE001 - without it sounds are your own only
         LOG.warning("No sound catalog: %s", err)
     SOUNDS = Sounds(Path("/data/sounds.json"), catalog)
-    global NAMES  # noqa: PLW0603
+    global NAMES, LANGUAGES  # noqa: PLW0603
     NAMES = catalog_names(HERE / "models", catalog)
+    LANGUAGES = page_languages(opts)
+    LOG.info("Page languages: %s", LANGUAGES)
     LOG.info("Sounds: %s", [f"{s['id']} ({s['source']}{'' if s['enabled'] else ', off'})"
                             for s in SOUNDS.all()])
     moved = move_old_events(OLD_EVENTS, EVENTS)

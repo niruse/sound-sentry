@@ -1,5 +1,5 @@
 name: Sound Sentry
-version: "0.17.0"
+version: "0.18.0"
 slug: sound_sentry
 description: >-
   Listens to a microphone and tells Home Assistant what it hears: a dog barking, a baby
@@ -48,6 +48,8 @@ options:
   video_with_sound: true
   second_opinion: true
   unknown_noise_per_day: 20
+  languages:
+    - en
 schema:
   device: str?
   microphones:
@@ -76,3 +78,5 @@ schema:
   video_with_sound: bool
   second_opinion: bool
   unknown_noise_per_day: int(0,500)
+  languages:
+    - list(en|he|ru)

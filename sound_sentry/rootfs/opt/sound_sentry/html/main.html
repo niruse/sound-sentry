@@ -88,7 +88,7 @@
   <header>
     <h1>Sound Sentry</h1>
     <select id="lang" aria-label="Language">
-      <option value="en">English</option><option value="he">עברית</option><option value="ru">Русский</option>
+      <option value="en">English</option>
     </select>
   </header>
   <nav id="tabs"></nav>
@@ -274,6 +274,24 @@
   const wanted = new URLSearchParams(location.search).get('lang') || store.get('sentry-lang') ||
                  (navigator.language || 'en').slice(0, 2).replace('iw', 'he');
   let lang = T[wanted] ? wanted : 'en';
+  // The languages the page offers come from the App's options (English alone by default).
+  let LANGS = null;                         // not known until the App has answered
+  function setLangs(list) {
+    if (!Array.isArray(list) || !list.length || JSON.stringify(list) === JSON.stringify(LANGS)) return;
+    LANGS = list.filter(l => T[l]);
+    if (!LANGS.length) LANGS = ['en'];
+    const sel = $('lang');
+    sel.replaceChildren();
+    for (const l of LANGS) {
+      const o = document.createElement('option');
+      o.value = l; o.textContent = {en: 'English', he: 'עברית', ru: 'Русский'}[l];
+      sel.append(o);
+    }
+    sel.style.display = LANGS.length > 1 ? '' : 'none';     // one language: nothing to choose
+    if (!LANGS.includes(lang)) lang = LANGS[0];
+    chrome();
+  }
+  const langs = () => LANGS || ['en'];
   const t = (key, ...args) => { const v = T[lang][key] ?? T.en[key] ?? key; return typeof v === 'function' ? v(...args) : v; };
 
   const $ = id => document.getElementById(id);
@@ -298,12 +316,11 @@
   // the built-in sounds have a name in each language; the others carry the name they were given
   let names = {};                           // the catalog's names in other languages, in its order
   const catName = c => { const i = catalog.indexOf(c); return (i >= 0 && names[lang] && names[lang][i]) || c; };
-  const LANGS = ['en', 'he', 'ru'];
   // a catalog sound's name in every language (English is the catalog itself)
-  const catNames = c => { const i = catalog.indexOf(c); return [c, ...LANGS.map(l => i >= 0 && names[l] && names[l][i]).filter(Boolean)]; };
+  const catNames = c => { const i = catalog.indexOf(c); return [c, ...langs().map(l => i >= 0 && names[l] && names[l][i]).filter(Boolean)]; };
   // a sound's name here: a built-in one's, the one you gave it for this language, or its own
   const soundName = s => T[lang]['snd_' + s.id] || (s.names && s.names[lang]) || T.en['snd_' + s.id] || catName(s.name);
-  const soundNames = s => [s.name, ...Object.values(s.names || {}), ...LANGS.map(l => T[l]['snd_' + s.id]).filter(Boolean)];
+  const soundNames = s => [s.name, ...Object.values(s.names || {}), ...langs().map(l => T[l]['snd_' + s.id]).filter(Boolean)];
   const labelName = id => id === 'other' ? t('other') : (sounds.find(s => s.id === id) ? soundName(sounds.find(s => s.id === id)) : id);
 
   function facts(target, pairs) {
@@ -355,7 +372,7 @@
       [t('eventsKept'), current.length]]);
   }
   async function pollLive() {
-    try { live = await (await fetch('api/bark')).json(); renderLive(); drawLevels(); } catch (e) { /* restarting */ }
+    try { live = await (await fetch('api/bark')).json(); setLangs(live.languages); renderLive(); drawLevels(); } catch (e) { /* restarting */ }
   }
 
   // ---- events ---------------------------------------------------------------------------
@@ -638,10 +655,11 @@
         row.append(rm);
       }
       if (s.source === 'trained') {
-        // its name in each of the page's languages (an empty one shows the first name given)
+        // its name in each of the page's languages (an empty one shows the first name given);
+        // with one language there is nothing to translate into, so no boxes
         const naming = el('div', 'cams');
         naming.append(el('span', 'muted', t('nameIn')));
-        for (const l of LANGS) {
+        for (const l of langs().length > 1 ? langs() : []) {
           const lab = el('label', 'muted', {en: 'English', he: 'עברית', ru: 'Русский'}[l] + ' ');
           const box3 = el('input'); box3.type = 'text'; box3.maxLength = 60; box3.dir = l === 'he' ? 'rtl' : 'ltr';
           box3.value = (s.names || {})[l] || ''; box3.placeholder = s.name; box3.style.width = '150px';
@@ -650,7 +668,7 @@
           lab.append(box3);
           naming.append(lab);
         }
-        row.append(naming);
+        if (langs().length > 1) row.append(naming);
         // a sound of your own: how its learning stands, and a button to learn now
         const st = training[s.id] || {};
         const pct = v => Math.round((v || 0) * 100);
@@ -795,6 +813,7 @@
       const j = await (await fetch('api/sounds')).json();
       sounds = j.sounds; labels = j.labels; catalog = j.catalog || []; training = j.training || {};
       names = j.names || {};
+      setLangs(j.languages);
       cameraList = j.cameras || []; defaultCams = j.default_cameras || []; defaultVideo = !!j.default_video;
       renderFilter(); renderSounds(); renderEvents(true);
     } catch (e) { /* restarting */ }

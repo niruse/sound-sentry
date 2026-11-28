@@ -298,6 +298,10 @@ not fill the disk.
 - `microphone_volume`, `gain_db`: see "How loud the microphone is".
 - `second_opinion`: see "A second opinion".
 - `unknown_noise_per_day`: see "Teaching it your sounds".
+- `languages`: the languages of the App's page - `en`, `he`, `ru`; English alone by
+  default. With several, the page gets a language chooser, the list of sounds is searched
+  in all of them, and a sound of your own has a box for its name in each (any may stay
+  empty: the page then shows the name the sound was added with).
 - `threshold`, `confirm_hits`, `confirm_windows`, `barking_seconds`,
   `min_seconds_between_events`, `max_events_per_minute`: the detection logic, see
   "How a bark is decided".

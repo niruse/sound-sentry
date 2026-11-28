@@ -85,7 +85,7 @@ LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": 
 
 SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "washing_machine_done", "gate_squeak", "other"],
           "other": "other", "catalog": ["Baby cry, infant cry", "Doorbell", "Glass", "Smoke detector, smoke alarm"],
-          "names": {},
+          "names": {}, "languages": ["en", "he", "ru"],
           "training": {"washing_machine_done": {"state": "ready", "accuracy": 0.94, "positives": 11,
                                                 "negatives": 23, "needed": 8, "learning": False},
                        "gate_squeak": {"state": "collecting", "accuracy": None, "positives": 3,

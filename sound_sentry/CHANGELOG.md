@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0
+- **The page's languages are an option** (`languages`): English alone by default; add `he`
+  and/or `ru` for Hebrew and Russian. Only the chosen languages appear in the page's
+  language chooser, in the search of the sounds list, and as name boxes of a sound of your
+  own. **If you used the page in Hebrew or Russian, add the language to the option.**
+
 ## 0.17.0
 - **Choosing a sound works in all three languages.** The list (on the Sounds tab and in
   "Another sound…") is searched by the English, Hebrew and Russian names at once, whatever

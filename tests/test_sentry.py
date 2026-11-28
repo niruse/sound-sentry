@@ -340,6 +340,9 @@ d = sentry.detection_settings({"threshold": "0.7", "confirm_hits": 9, "confirm_w
                              "barking_seconds": 0, "max_events_per_minute": "x"})
 assert d["threshold"] == 0.7 and d["confirm_hits"] == 4 and d["confirm_windows"] == 4
 assert d["barking_seconds"] == 1 and d["max_events_per_minute"] == 4
+assert sentry.page_languages({}) == ["en"] and sentry.page_languages({"languages": []}) == ["en"]
+assert sentry.page_languages({"languages": ["HE", "en", "he", "xx", 5]}) == ["he", "en"]
+assert sentry.page_languages({"languages": ["ru"]}) == ["ru"] and sentry.page_languages({"languages": ["zz"]}) == ["en"]
 print("settings ok")
 
 # -- events: names, grouping, metadata, pruning
@@ -671,7 +674,7 @@ assert post("/api/label", {"label": "bark"})[0] == 400
 assert post("/api/events", {"id": "20260101-110000", "label": "bark"})[0] == 404
 # sounds: the list, a sound from the catalog, one of your own, and using it as a label
 listed = json.loads(get("/api/sounds")[2])
-assert listed["names"] == {}
+assert listed["names"] == {} and listed["languages"] == ["en"]
 st_n, with_names = post("/api/sounds", {"action": "add", "name": "Gate squeak", "names": {"he": "חריקת שער"}})
 assert st_n == 200 and with_names["sound"]["names"] == {"he": "חריקת שער"} and with_names["sound"]["source"] == "trained"
 assert post("/api/sounds", {"action": "remove", "id": "gate_squeak"})[0] == 200

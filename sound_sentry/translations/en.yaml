@@ -23,6 +23,13 @@ configuration:
     description: >-
       Amplifies the sound in software, for a microphone that stays quiet even at full
       volume. 20 dB is ten times louder. It raises the noise as well.
+  languages:
+    name: Page languages
+    description: >-
+      The languages the App's page offers: en (English), he (Hebrew), ru (Russian). With
+      one language the page has no language chooser. With several, the page can be
+      switched between them, the list of sounds is searched in all of them, and a sound
+      of your own can be given a name in each (a name may be left empty).
   second_opinion:
     name: Second opinion
     description: >-
