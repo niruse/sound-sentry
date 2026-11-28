@@ -1325,6 +1325,13 @@ class Page(BaseHTTPRequestHandler):
                              "cameras": cams.available() if cams is not None else [],
                              "default_cameras": cams.cams if cams is not None else [],
                              "default_video": bool(cams.record) if cams is not None else False})
+        elif path.endswith("/api/profile"):
+            # for looking into the App's processor use: api/profile?seconds=10
+            try:
+                seconds = float(self.path.partition("seconds=")[2] or 10)
+            except ValueError:
+                seconds = 10.0
+            self._json(200, where_time_goes(max(1.0, min(30.0, seconds))))
         elif path.endswith("/api/events") or path == "/api/events":
             self._send(200, "application/json", json.dumps(list_events(EVENTS)).encode())
         elif "/media/" in path or path.startswith("media/"):
@@ -1434,6 +1441,47 @@ class Page(BaseHTTPRequestHandler):
             pass                                  # the player closed the connection
 
 
+def where_time_goes(seconds: float = 10.0, step: float = 0.005) -> dict:
+    """Where the App's processor time goes, measured for a few seconds.
+
+    For every Python thread: how much processor it used, and the lines it was
+    most often found at. What the process used beyond its Python threads is the
+    work of native threads (the models' and the audio libraries' own).
+    """
+    import sys
+
+    def thread_cpu(ident: int) -> float | None:
+        try:
+            return time.clock_gettime(time.pthread_getcpuclockid(ident))
+        except (AttributeError, OSError, ValueError):
+            return None                       # not Linux, or the thread ended
+
+    me = threading.get_ident()
+    names = {t.ident: t.name for t in threading.enumerate() if t.ident != me}
+    before = {ident: thread_cpu(ident) for ident in names}
+    cpu0, wall0 = time.process_time(), time.time()
+    seen: dict[tuple[str, str], int] = {}
+    samples = 0
+    while time.time() - wall0 < seconds:
+        for ident, frame in sys._current_frames().items():
+            if ident in names:
+                where = f"{Path(frame.f_code.co_filename).name}:{frame.f_lineno} {frame.f_code.co_name}"
+                seen[(names[ident], where)] = seen.get((names[ident], where), 0) + 1
+        samples += 1
+        time.sleep(step)
+    wall = max(time.time() - wall0, 1e-6)
+    threads = {}
+    for ident, name in names.items():
+        after = thread_cpu(ident)
+        if after is not None and before.get(ident) is not None:
+            threads[name] = round(100 * (after - before[ident]) / wall, 1)
+    top = sorted(seen.items(), key=lambda item: -item[1])[:25]
+    return {"seconds": round(wall, 1), "samples": samples,
+            "process_percent": round(100 * (time.process_time() - cpu0) / wall, 1),
+            "threads_percent": threads,
+            "found_at": [[name, where, round(100 * n / max(samples, 1), 1)] for (name, where), n in top]}
+
+
 def parse_range(header: str | None, size: int) -> tuple[int, int, bool] | None:
     """HTTP Range -> (first byte, last byte, partial?); None when it cannot be served."""
     if not header or not header.startswith("bytes=") or "," in header:
@@ -1499,7 +1547,7 @@ def main() -> None:
     mqtt.publish("self_test/attributes", result)
     shared = shared_parts(opts, mqtt)
     for mic in MICS:        # a listener, with a model of its own, for every microphone
-        threading.Thread(target=capture_loop, daemon=True,
+        threading.Thread(target=capture_loop, daemon=True, name=f"listen-{mic['id']}",
                          args=(det if mic["first"] else Detector(), mqtt, opts, mic, shared)).start()
     ThreadingHTTPServer(("", 8000), Page).serve_forever()
 

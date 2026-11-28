@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+- For looking into the App's processor use: `api/profile?seconds=10` on the App's page
+  measures where the time goes (per thread, and the lines most often found at).
+
 ## 0.13.0
 - **Several microphones.** List them in the new `microphones` option, each with a name
   and a part of its device name; each gets a listener of its own, its name on its

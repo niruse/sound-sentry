@@ -523,4 +523,7 @@ sentry.Page.allowed = sentry.INGRESS_ONLY
 assert post("/api/label", {"id": "20260101-110000", "label": "bark"})[0] == 403     # not the gateway
 assert sentry.read_label(folder, "20260101-110000") is None
 srv.shutdown()
+prof = sentry.where_time_goes(0.3, 0.01)
+assert prof["samples"] >= 5 and 0 <= prof["process_percent"] and isinstance(prof["found_at"], list)
+assert all(len(row) == 3 for row in prof["found_at"]) and isinstance(prof["threads_percent"], dict)
 print("web ok")
