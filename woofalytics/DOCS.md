@@ -34,9 +34,25 @@ Without one the App still runs: the web page and the saved clips work.
 - **Microphone** and **Self-test** (diagnostic): the device in use, and how the model
   did on the labelled sample recording at start.
 
-Clips (15 s before + 15 s after a bark) are saved to `/share/woofalytics` when
-`save_clips` is on — useful to retrain the model on your own dogs. Only the newest
-`max_clips` are kept. Clips are recordings of your surroundings: they stay on your
+## Bark events: what was heard next to what was seen
+Every bark is one **event**, named by its time (`20260101-213005`). Everything that
+belongs to it is saved together in the media folder `woofalytics` (Media → My media):
+
+- `<event>.wav` — the sound, 15 s before the bark and 15 s after (`save_clips`);
+- `<event>_<camera>_<time>.jpg` — a picture from each chosen camera;
+- `<event>_<camera>_<time>.mp4` — a video from each camera, when recording is on;
+- `<event>.json` — probability, direction, how many barks the event holds.
+
+Barks that follow while the sound clip is still being collected join the same
+event, so a barking fit is one event with several pictures, not ten events.
+
+The App's own page (**Open web UI**) lists the events newest first: the sound
+player beside the pictures and videos of the same moment, with the camera names.
+The sound starts 15 s *before* the bark and the videos start *at* the bark; the
+page says where in the sound the bark is.
+
+`keep_events` (default 100) is how many events back are kept; older events go with
+all their files. Clips are recordings of your surroundings: they stay on your
 machine and nothing is sent anywhere.
 
 ## How a bark is decided — and how to tune it
@@ -74,8 +90,7 @@ The log prints the values in use at start (`Detection: {...}`).
 ## Cameras
 List Home Assistant camera entities in `cameras` (for example `camera.front_gate`,
 `camera.yard` — any number). At each bark every camera is photographed and the
-pictures are saved to the media folder `woofalytics` (Media → My media), named by
-time and camera. The first camera's picture is also the **Last bark picture**
+pictures are saved with the bark's event (see above). The first camera's picture is also the **Last bark picture**
 entity, ready for a dashboard or a notification. Set `camera_record_seconds` to
 also record a video from each camera (the camera must support streaming).
 `camera_cooldown_seconds` (default 30) stops a barking fit from filling the disk.
@@ -88,8 +103,8 @@ also record a video from each camera (the camera must support streaming).
   "How a bark is decided".
 - `save_clips`, `clip_seconds_before`, `clip_seconds_after`: the recording kept
   around each bark.
-- `max_clips`: how many clips to keep (default 200, about 1 GB; 0 keeps all). The
-  same number of pictures and videos is kept per camera.
+- `keep_events`: how many bark events back to keep (default 100; 0 keeps all). A
+  sound clip is about 5 MB; pictures and videos depend on your cameras.
 - `cameras`, `camera_record_seconds`, `camera_cooldown_seconds`: see Cameras.
 
 The bundled model was trained on the author's own recordings; how well it hears

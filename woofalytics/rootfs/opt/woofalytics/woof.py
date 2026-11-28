@@ -12,8 +12,10 @@ LICENSE). The model, the 80 ms feature window (8 x 10 ms blocks -> 16 kHz ->
     waits and retries, and says so;
   - MQTT discovery instead of IFTTT: a "barking" sensor, the bark probability,
     the direction, the microphone in use, and a "bark" event to automate on;
-  - the web page works behind ingress (relative URLs), clips go to
-    /share/woofalytics;
+  - every bark is one "event" in /media/woofalytics: its sound clip, a picture
+    (and video) from each chosen camera and a small JSON, all named by the bark's
+    time, so the web page shows what was heard next to what was seen;
+  - the web page works behind ingress (relative URLs);
   - cameras: the Home Assistant cameras listed in the `cameras` option are
     photographed (and optionally recorded) at each bark, into /media/woofalytics;
   - a self-test at start runs the model on a labelled recording from the
@@ -53,7 +55,7 @@ MODEL_FS = 16_000
 
 def load_options() -> dict:
     opts = {"device": "", "threshold": 0.88, "save_clips": True,
-            "clip_seconds_before": 15, "clip_seconds_after": 15, "max_clips": 200,
+            "clip_seconds_before": 15, "clip_seconds_after": 15, "keep_events": 100,
             "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30,
             "confirm_hits": 3, "confirm_windows": 5, "barking_seconds": 10,
             "min_seconds_between_events": 1, "max_events_per_minute": 4}
@@ -294,16 +296,84 @@ def pick_source(mics: dict[str, int], wanted: str) -> str | None:
     return next(iter(mics), None)
 
 
-def prune_clips(folder: Path, keep: int, pattern: str = "*.wav") -> int:
-    """Keep the newest `keep` files (0 = keep everything); returns how many went."""
+# -- bark events: what was heard and what was seen, kept together ---------------------------
+
+EVENTS = Path("/media/woofalytics")
+# <event>.wav / <event>.json / <event>_<camera>_<HHMMSS>.jpg|mp4 ; <event> = YYYYmmdd-HHMMSS
+EVENT_RE = re.compile(r"^(\d{8}-\d{6})(?:_([a-z0-9_]+?)_(\d{6}))?\.(wav|json|jpg|mp4)$")
+
+
+def event_stamp(when: dt.datetime | None = None) -> str:
+    return f"{when or dt.datetime.now():%Y%m%d-%H%M%S}"
+
+
+def note_event(folder: Path, event: str, probability: float, direction: int | None,
+               audio_bark_at: float | None = None) -> dict:
+    """Create or update <event>.json: the strongest probability, the bark count."""
+    path = folder / f"{event}.json"
+    try:
+        meta = json.loads(path.read_text())
+    except (OSError, ValueError):
+        meta = {"barks": 0, "probability": 0.0, "direction": None, "audio_bark_at": audio_bark_at}
+    meta["barks"] = int(meta.get("barks", 0)) + 1
+    if probability >= float(meta.get("probability") or 0):
+        meta["probability"] = round(float(probability), 2)
+        meta["direction"] = direction
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(meta))
+    except OSError as err:
+        LOG.warning("Cannot write %s: %s", path, err)
+    return meta
+
+
+def list_events(folder: Path) -> list[dict]:
+    """The events in the folder, newest first, each with its sound, pictures and videos."""
+    events: dict[str, dict] = {}
+    try:
+        files = sorted(f.name for f in folder.iterdir())
+    except OSError:
+        return []
+    for name in files:
+        m = EVENT_RE.match(name)
+        if not m:
+            continue
+        ev = events.setdefault(m[1], {"id": m[1], "audio": None, "pictures": [], "videos": [],
+                                      "barks": None, "probability": None, "direction": None,
+                                      "audio_bark_at": None})
+        kind = m[4]
+        if kind == "wav" and not m[2]:
+            ev["audio"] = name
+        elif kind == "json" and not m[2]:
+            try:
+                meta = json.loads((folder / name).read_text())
+                for key in ("barks", "probability", "direction", "audio_bark_at"):
+                    ev[key] = meta.get(key)
+            except (OSError, ValueError):
+                pass
+        elif m[2] and kind in ("jpg", "mp4"):
+            ev["pictures" if kind == "jpg" else "videos"].append(
+                {"camera": m[2], "at": m[3], "file": name})
+    return sorted(events.values(), key=lambda e: e["id"], reverse=True)
+
+
+def prune_events(folder: Path, keep: int) -> int:
+    """Keep the newest `keep` events with all their files (0 = keep everything)."""
     if keep <= 0:
         return 0
-    old = sorted(folder.glob(pattern), key=lambda f: f.stat().st_mtime, reverse=True)[keep:]
-    for f in old:
-        try:
-            f.unlink()
-        except OSError:
-            pass
+    try:
+        names = [f.name for f in folder.iterdir()]
+    except OSError:
+        return 0
+    ids = sorted({m[1] for m in map(EVENT_RE.match, names) if m}, reverse=True)
+    old = set(ids[keep:])
+    for name in names:
+        m = EVENT_RE.match(name)
+        if m and m[1] in old:
+            try:
+                (folder / name).unlink()
+            except OSError:
+                pass
     return len(old)
 
 
@@ -316,9 +386,10 @@ class Cameras:
     needs no Home Assistant path configuration; the first one is also published
     as the "Last bark picture" entity. A recording is made by Home Assistant's
     own camera.record into the same folder (its media folder is allowed by default).
+    Files carry the bark event's name, so they sit next to its sound clip.
     """
     API = "http://supervisor/core/api"
-    FOLDER = Path("/media/woofalytics")
+    FOLDER = EVENTS
 
     def __init__(self, opts: dict, mqtt) -> None:
         self.mqtt = mqtt
@@ -332,7 +403,7 @@ class Cameras:
                 LOG.warning("cameras: '%s' is not a camera entity id (camera.something) - skipped", cam)
         self.record = max(0, int(opts.get("camera_record_seconds") or 0))
         self.cooldown = max(0, int(opts.get("camera_cooldown_seconds") or 0))
-        self.keep = int(opts.get("max_clips", 200))
+        self.keep = int(opts.get("keep_events", 100))
         self.token = os.environ.get("SUPERVISOR_TOKEN")
         self.last = 0.0
         if self.cams:
@@ -349,17 +420,18 @@ class Cameras:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read()
 
-    def on_bark(self, now: float | None = None) -> bool:
-        """Start a capture unless one ran within the cooldown. True when started."""
+    def on_bark(self, event: str, now: float | None = None) -> bool:
+        """Start a capture for this event unless one ran within the cooldown."""
         now = time.time() if now is None else now
         if not self.cams or not self.token or now - self.last < self.cooldown:
             return False
         self.last = now
-        stamp = f"{dt.datetime.now():%Y%m%d-%H%M%S}"
+        stamp = f"{event}_{{cam}}_{dt.datetime.now():%H%M%S}"
         threading.Thread(target=self.capture, args=(stamp,), daemon=True).start()
         return True
 
     def capture(self, stamp: str) -> None:
+        """stamp: "<event>_{cam}_<HHMMSS>", the file name without its extension."""
         try:
             self.FOLDER.mkdir(parents=True, exist_ok=True)
         except OSError as err:
@@ -369,25 +441,24 @@ class Cameras:
         for cam in self.cams:
             name = cam.split(".", 1)[1]
             if self.record:                          # start first: it runs for a while
-                threading.Thread(target=self._record, args=(cam, stamp, name), daemon=True).start()
+                threading.Thread(target=self._record, args=(cam, stamp.format(cam=name)),
+                                 daemon=True).start()
             try:
                 jpg = self._call(f"camera_proxy/{cam}")
-                (self.FOLDER / f"{stamp}_{name}.jpg").write_bytes(jpg)
+                (self.FOLDER / f"{stamp.format(cam=name)}.jpg").write_bytes(jpg)
                 LOG.info("Picture from %s (%d KB)", cam, len(jpg) // 1024)
                 if not published:
                     self.mqtt.publish_raw("picture", jpg)
                     published = True
             except Exception as err:  # noqa: BLE001 - one dead camera must not stop the rest
                 LOG.warning("No picture from %s: %s", cam, err)
-        per_kind = self.keep * len(self.cams)
-        prune_clips(self.FOLDER, per_kind, "*.jpg")
-        prune_clips(self.FOLDER, per_kind, "*.mp4")
+        prune_events(self.FOLDER, self.keep)
 
-    def _record(self, cam: str, stamp: str, name: str) -> None:
+    def _record(self, cam: str, base: str) -> None:
         try:
             self._call("services/camera/record",
                        {"entity_id": cam, "duration": self.record,
-                        "filename": f"/media/woofalytics/{stamp}_{name}.mp4"},
+                        "filename": f"/media/woofalytics/{base}.mp4"},
                        timeout=self.record + 60)
             LOG.info("Recorded %d s from %s", self.record, cam)
         except Exception as err:  # noqa: BLE001
@@ -437,7 +508,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                      max_number_of_events_in_time_t=cfg["max_events_per_minute"],
                      time_t_for_max_events_seconds=60)
     recent: list[int] = []
-    clips = Path("/share/woofalytics")
+    clips = EVENTS
+    keep_events = int(opts.get("keep_events", 100))
     before = int(opts.get("clip_seconds_before", 15) * 100)
     after = int(opts.get("clip_seconds_after", 15) * 100)
     last_prob_pub = 0.0
@@ -487,6 +559,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
         history: list[bytes] = []
         block: list[bytes] = []
         saving_until = None
+        clip_event = None        # the event whose sound clip is being collected
         try:
             while True:
                 data = stream.read(CHUNK, exception_on_overflow=False)
@@ -517,7 +590,11 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                 if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None
                     LOG.info("BARK p=%.2f direction=%s", p, doa)
-                    cameras.on_bark()
+                    # A bark while a clip is still being collected belongs to that
+                    # clip's event, so its sound and its pictures stay together.
+                    event = clip_event or event_stamp()
+                    note_event(clips, event, p, doa, round(len(history) / 100, 1))
+                    cameras.on_bark(event)
                     mqtt.publish("barking", "ON")
                     STATE.set("barking", "ON")
                     mqtt.publish("event", {"event_type": "bark", "probability": round(p, 2),
@@ -536,19 +613,21 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                     threading.Timer(cfg["barking_seconds"], _quiet).start()
                     if opts.get("save_clips", True) and saving_until is None:
                         saving_until = len(history) + after
+                        clip_event = event
                 if saving_until is not None and len(history) >= saving_until:
                     clips.mkdir(parents=True, exist_ok=True)
-                    path = clips / f"{dt.datetime.now():%Y%m%d-%H%M%S}.wav"
+                    path = clips / f"{clip_event}.wav"
                     with wave.open(str(path), "wb") as wf:
                         wf.setnchannels(CHANNELS)
                         wf.setsampwidth(2)
                         wf.setframerate(FS)
                         wf.writeframes(b"".join(history))
                     LOG.info("Saved %s", path)
-                    gone = prune_clips(clips, int(opts.get("max_clips", 200)))
+                    gone = prune_events(clips, keep_events)
                     if gone:
-                        LOG.info("Removed %d old clip(s) (max_clips)", gone)
+                        LOG.info("Removed %d old event(s) (keep_events)", gone)
                     saving_until = None
+                    clip_event = None
         except Exception as err:  # noqa: BLE001 - unplugged mid-run: start over
             LOG.warning("Microphone lost (%s); looking again in 10 s", err)
             STATE.set("microphone", "not connected")
@@ -563,6 +642,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
 # -- the web page (ingress) -------------------------------------------------------------------
 
 class Page(BaseHTTPRequestHandler):
+    threshold = 0.88            # set in main(), shown as the line on the page's bar
+
     def log_message(self, *args):   # quiet: the page polls every 2 s
         pass
 
@@ -583,16 +664,75 @@ class Page(BaseHTTPRequestHandler):
             self._send(200, "application/json", json.dumps({
                 "datetime": dt.datetime.now().isoformat(),
                 "bark_probability": max(probs[-16:]) if probs else 0,
+                "threshold": self.threshold,
                 "microphone": vals.get("microphone"),
                 "self_test": vals.get("self_test")}).encode())
+        elif path.endswith("/api/events") or path == "/api/events":
+            self._send(200, "application/json", json.dumps(list_events(EVENTS)).encode())
+        elif "/media/" in path or path.startswith("media/"):
+            self._file(path.rsplit("media/", 1)[1])
         else:
             self._send(404, "text/plain", b"not found")
+
+    KINDS = {"wav": "audio/wav", "jpg": "image/jpeg", "mp4": "video/mp4", "json": "application/json"}
+
+    def _file(self, name: str) -> None:
+        """One event file, with Range support (video players ask for byte ranges)."""
+        m = EVENT_RE.match(name)                 # also keeps the name inside the folder
+        path = EVENTS / name
+        if not m or not path.is_file():
+            self._send(404, "text/plain", b"not found")
+            return
+        size = path.stat().st_size
+        span = parse_range(self.headers.get("Range"), size)
+        if span is None:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return
+        start, end, partial = span
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-type", self.KINDS[m[4]])
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if partial:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        try:
+            with path.open("rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(65536, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except OSError:
+            pass                                  # the player closed the connection
+
+
+def parse_range(header: str | None, size: int) -> tuple[int, int, bool] | None:
+    """HTTP Range -> (first byte, last byte, partial?); None when it cannot be served."""
+    if not header or not header.startswith("bytes=") or "," in header:
+        return (0, max(size - 1, 0), False)
+    first, _, last = header[6:].partition("-")
+    try:
+        if first:
+            start, end = int(first), int(last) if last else size - 1
+        else:
+            start, end = max(0, size - int(last)), size - 1
+    except ValueError:
+        return None
+    end = min(end, size - 1)
+    return (start, end, True) if 0 <= start <= end else None
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     opts = load_options()
     LOG.info("Starting Woofalytics (threshold %.2f)", float(opts.get("threshold", 0.88)))
+    Page.threshold = detection_settings(opts)["threshold"]
     det = Detector()
     mqtt = Mqtt()
     result = self_test(det, float(opts.get("threshold", 0.88)))

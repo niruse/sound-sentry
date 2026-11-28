@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+- Bark events: the sound clip, the camera pictures and the videos of one bark are
+  saved together under the bark's time, in the media folder `woofalytics`.
+- The App's page lists the events: the sound next to the pictures and videos.
+- `keep_events` (default 100) replaces `max_clips`: how many events back are kept.
+- Sound clips moved from `/share/woofalytics` to the media folder; clips already in
+  `/share/woofalytics` are left where they are.
+
 ## 0.4.0
 - The whole detection logic is configurable: confirmation (`confirm_hits` of
   `confirm_windows`), rate limits, how long Barking stays on; `threshold` can go

@@ -28,16 +28,18 @@ configuration:
     description: At most this many bark events in a minute.
   save_clips:
     name: Save clips
-    description: Save a recording around each bark to /share/woofalytics.
+    description: Save the sound around each bark with its event (media folder "woofalytics").
   clip_seconds_before:
     name: Seconds before the bark
     description: How much sound before the bark each clip holds.
   clip_seconds_after:
     name: Seconds after the bark
     description: How much sound after the bark each clip holds.
-  max_clips:
-    name: Clips to keep
-    description: Older clips (and camera pictures, per camera) are removed. 0 keeps everything.
+  keep_events:
+    name: Bark events to keep
+    description: >-
+      How many bark events back are kept - each with its sound, pictures and
+      videos. Older ones are removed. 0 keeps everything.
   cameras:
     name: Cameras
     description: >-
@@ -45,7 +47,7 @@ configuration:
       example camera.front_gate. Pictures go to the media folder "woofalytics".
   camera_record_seconds:
     name: Camera recording (seconds)
-    description: Also record a video of this length from each camera. 0 = pictures only.
+    description: Also record a video of this length from each camera, starting at the bark. 0 = pictures only.
   camera_cooldown_seconds:
     name: Seconds between camera captures
     description: A bark within this time of the last capture takes no new pictures.

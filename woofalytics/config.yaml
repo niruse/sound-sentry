@@ -1,5 +1,5 @@
 name: Woofalytics
-version: "0.4.0"
+version: "0.5.0"
 slug: woofalytics
 description: >-
   Dog-bark detection from any USB microphone (plus direction with a 2-microphone
@@ -37,7 +37,7 @@ options:
   save_clips: true
   clip_seconds_before: 15
   clip_seconds_after: 15
-  max_clips: 200
+  keep_events: 100
   cameras: []
   camera_record_seconds: 0
   camera_cooldown_seconds: 30
@@ -52,7 +52,7 @@ schema:
   save_clips: bool
   clip_seconds_before: int(0,60)
   clip_seconds_after: int(0,60)
-  max_clips: int(0,100000)
+  keep_events: int(0,100000)
   cameras:
     - str
   camera_record_seconds: int(0,120)
