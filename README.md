@@ -8,6 +8,13 @@ Works with any microphone Home Assistant's audio service sees, on 64-bit machine
 model and the detection logic are his; this repository adds the App, MQTT
 entities, a start-up self-test and an ingress page.
 
+## The microphone
+The original project used the two-microphone **Andrea PureAudio USB array**, because it
+needs no driver on a Raspberry Pi; this App was tried with the same one, and it gives the
+bark's direction. Any microphone Home Assistant sees works for detection. The original
+author's own explanation, and what it means here, is in
+[the App's docs](woofalytics/DOCS.md#the-microphone).
+
 ## Install
 1. Settings → Apps → App store → ⋮ → Repositories → add
    `https://github.com/niruse/woofalytics-addon`.

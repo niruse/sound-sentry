@@ -25,6 +25,35 @@ a few minutes.
 An MQTT broker (for example the Mosquitto App) is needed for the entities below.
 Without one the App still runs: the web page and the saved clips work.
 
+## The microphone
+
+From the original project's README, by @mdoulaty
+([Hardware Setup](https://github.com/mdoulaty/woofalytics#hardware-setup)):
+
+> I deployed this solution on a Raspberry Pi 4 computer equipped with a dual-channel
+> microphone array. […] The microphone array utilised in this setup is manufactured by
+> Andrea Electronics. It is a linear array of two microphones. For additional information
+> about the microphone, please visit the
+> [Andrea Electronics website](https://andreaelectronics.com/array-microphone/).
+>
+> The reason for using this microphone array is that it doesn't require any driver
+> installation on the Raspberry Pi 4 (I used 64-bit version of the Raspberry Pi OS).
+
+What that means for this App:
+
+- **The Andrea PureAudio USB array** is the microphone the model was built and tested
+  with, and the one this App was tried on. It needs no driver on Home Assistant OS either:
+  plug it in and it appears as `…Andrea…analog-stereo` with 2 channels.
+- **Direction** comes from the two microphones of an array, set in a line. It is reported
+  as 0–180°: 90° is straight in front of the array, 0° and 180° are its two ends. A line
+  of two microphones cannot tell front from back.
+- **Any other microphone** Home Assistant's audio service sees works for detection. One
+  with a single channel gives no direction. A different microphone hears differently
+  from the one the model was trained with, so expect to tune `threshold`.
+- **Where to put it:** facing the place the barking comes from, away from a TV or a
+  speaker. The model answers to sharp, loud, bark-like sounds — on the test install a
+  crying baby was confirmed as a bark once the confirmation was loosened to 2 windows.
+
 ## What you get (MQTT, device "Woofalytics")
 - **Barking** (binary sensor): on for 10 s after a confirmed bark (3 of the last 5
   windows over the threshold, at most 4 events a minute).

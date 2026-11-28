@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+- Docs: the microphone — the original author's explanation of the Andrea array, how the
+  direction reads, and what to expect from other microphones.
+
 ## 0.6.1
 - The App's page (and with it the recordings) answers only Home Assistant's ingress
   gateway. Before, another App on the same machine could read it without a login.
