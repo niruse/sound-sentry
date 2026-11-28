@@ -55,7 +55,20 @@
   .labels button:disabled { opacity:.5; cursor:default; }
   .sound { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
   .sound:first-of-type { border-top:0; }
-  .sound .name { font-weight:600; min-width:140px; }
+  .sound .name { font-weight:600; flex:1 1 auto; }
+  .sound .src { flex-basis:100%; order:5; }
+  .sound .cams { order:6; }
+  .picker { position:relative; flex:1 1 220px; }
+  .picker input { width:100%; }
+  .suggest { display:none; position:absolute; inset-inline:0; top:100%; z-index:5; margin-top:4px; max-height:300px;
+             overflow-y:auto; background:var(--card); border:1px solid var(--line); border-radius:10px;
+             box-shadow:0 8px 24px rgba(0,0,0,.25); }
+  .suggest.open { display:block; }
+  .suggest button { display:block; width:100%; text-align:start; font:inherit; padding:10px 12px; border:0;
+                    border-bottom:1px solid var(--line); background:transparent; color:var(--text); cursor:pointer; }
+  .suggest button:last-child { border-bottom:0; }
+  .suggest button.own { color:var(--accent); font-weight:600; }
+  .suggest .none { padding:10px 12px; color:var(--muted); font-size:13px; }
   .cams { flex-basis:100%; display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
   .cams label { font-size:13px; color:var(--muted); white-space:nowrap; }
   .err { color:var(--bad); font-size:13px; }
@@ -101,8 +114,10 @@
       <h2 data-t="addTitle"></h2>
       <div class="muted" data-t="addIntro" style="margin-bottom:10px"></div>
       <div class="row">
-        <input type="text" id="new-name" list="catalog" class="grow" maxlength="60">
-        <datalist id="catalog"></datalist>
+        <div class="picker">
+          <input type="text" id="new-name" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <div class="suggest" id="suggest"></div>
+        </div>
         <button class="btn primary" id="add" type="button" data-t="add"></button>
       </div>
       <div class="err" id="add-err"></div>
@@ -133,7 +148,8 @@
       soundsTitle:'The sounds it knows', soundsIntro:'Every sound is also a label you can give an event.',
       srcOriginal:'the original bark model', srcGeneral:'general model (YAMNet)', srcTrained:'your own: learned from the clips you label',
       on:'on', examples:(n) => `${n} labelled`, remove:'Remove', notLearned:'not learned yet',
-      addTitle:'Add a sound', addIntro:'Pick one of the general model\'s 521 sounds from the list, or type any name for a sound of your own.',
+      addTitle:'Add a sound', addIntro:'Tap the box to open the list of the 521 sounds of the general model and type to narrow it, or type any name for a sound of your own.',
+      search:'Search or type a name…', ownSound:(n) => `Add "${n}" as a sound of my own`, noMatch:'Nothing in the list matches.',
       snd_bark:'Dog bark', snd_baby_cry:'Baby crying',
       cams:'Cameras', camDefault:(n) => `as in the options (${n})`, camChosen:'chosen here', camNone:'none',
       video:'Video', vidDefault:(on) => `as in the options (${on ? 'on' : 'off'})`, vidYes:'record', vidNo:'pictures only',
@@ -154,7 +170,8 @@
       soundsTitle:'הקולות שהוא מכיר', soundsIntro:'כל קול הוא גם תיוג שאפשר לתת לאירוע.',
       srcOriginal:'מודל הנביחות המקורי', srcGeneral:'מודל כללי (YAMNet)', srcTrained:'קול משלך: נלמד מהקליפים שתתייג',
       on:'פעיל', examples:(n) => `${n} מתויגים`, remove:'הסר', notLearned:'עוד לא נלמד',
-      addTitle:'הוספת קול', addIntro:'בחר אחד מ־521 הקולות של המודל הכללי מהרשימה, או הקלד שם חופשי לקול משלך.',
+      addTitle:'הוספת קול', addIntro:'הקש על התיבה כדי לפתוח את רשימת 521 הקולות של המודל הכללי והקלד כדי לצמצם אותה, או הקלד שם חופשי לקול משלך.',
+      search:'חפש או הקלד שם…', ownSound:(n) => `הוסף את "${n}" כקול משלי`, noMatch:'אין התאמה ברשימה.',
       snd_bark:'נביחת כלב', snd_baby_cry:'בכי תינוק',
       cams:'מצלמות', camDefault:(n) => `כמו בהגדרות (${n})`, camChosen:'בחירה כאן', camNone:'בלי מצלמות',
       video:'וידאו', vidDefault:(on) => `כמו בהגדרות (${on ? 'פעיל' : 'כבוי'})`, vidYes:'להקליט', vidNo:'תמונות בלבד',
@@ -175,7 +192,8 @@
       soundsTitle:'Известные звуки', soundsIntro:'Каждый звук — это и метка, которую можно дать событию.',
       srcOriginal:'исходная модель лая', srcGeneral:'общая модель (YAMNet)', srcTrained:'свой звук: изучается по помеченным записям',
       on:'вкл.', examples:(n) => `помечено: ${n}`, remove:'Удалить', notLearned:'ещё не изучен',
-      addTitle:'Добавить звук', addIntro:'Выберите один из 521 звука общей модели из списка или введите любое название для своего звука.',
+      addTitle:'Добавить звук', addIntro:'Нажмите на поле, чтобы открыть список из 521 звука общей модели, и вводите текст для поиска — или введите любое название для своего звука.',
+      search:'Поиск или название…', ownSound:(n) => `Добавить «${n}» как свой звук`, noMatch:'В списке ничего не найдено.',
       snd_bark:'Лай собаки', snd_baby_cry:'Плач ребёнка',
       cams:'Камеры', camDefault:(n) => `как в настройках (${n})`, camChosen:'выбрать здесь', camNone:'без камер',
       video:'Видео', vidDefault:(on) => `как в настройках (${on ? 'вкл.' : 'выкл.'})`, vidYes:'записывать', vidNo:'только снимки',
@@ -369,7 +387,7 @@
     for (const s of sounds) {
       const row = el('div', 'sound');
       row.append(el('span', 'name', soundName(s)));
-      row.append(el('span', 'muted grow', {original: t('srcOriginal'), general: t('srcGeneral'), trained: t('srcTrained')}[s.source] +
+      row.append(el('span', 'muted src', {original: t('srcOriginal'), general: t('srcGeneral'), trained: t('srcTrained')}[s.source] +
         (s.source === 'general' && s.classes.length ? ' — ' + s.classes.join(', ') : '')));
       row.append(el('span', 'pill', t('examples', current.filter(e => e.label === s.id).length)));
       const on = el('label', 'muted');
@@ -385,11 +403,41 @@
       row.append(cameraRow(s));
       box.append(row);
     }
-    const dl = $('catalog');
-    if (dl.children.length !== catalog.length) {
-      dl.replaceChildren(...catalog.map(c => { const o = el('option'); o.value = c; return o; }));
-    }
+    $('new-name').placeholder = t('search');
   }
+  // The catalog as a list that opens under the box and narrows as you type. (A native
+  // datalist does not open on phones.) Tapping a sound adds it; the first row adds
+  // whatever was typed as a sound of your own.
+  function suggest() {
+    const box = $('suggest');
+    const typed = $('new-name').value.trim();
+    const have = new Set(sounds.flatMap(s => s.classes || []));
+    const q = typed.toLowerCase();
+    const found = catalog.filter(c => !have.has(c) && c.toLowerCase().includes(q))
+      .sort((a, b) => (a.toLowerCase().startsWith(q) ? 0 : 1) - (b.toLowerCase().startsWith(q) ? 0 : 1)).slice(0, 60);
+    box.replaceChildren();
+    if (typed && !catalog.some(c => c.toLowerCase() === q)) {
+      const own = el('button', 'own', t('ownSound', typed)); own.type = 'button';
+      own.addEventListener('click', () => addSound(typed, false));
+      box.append(own);
+    }
+    for (const c of found) {
+      const b = el('button', '', c); b.type = 'button';
+      b.addEventListener('click', () => addSound(c, true));
+      box.append(b);
+    }
+    if (!box.children.length) box.append(el('div', 'none', t('noMatch')));
+    box.classList.add('open');
+  }
+  async function addSound(name, fromCatalog) {
+    const body = {action: 'add', name};
+    if (fromCatalog) body.classes = [name];
+    if (await changeSounds(body)) { $('new-name').value = ''; }
+    $('suggest').classList.remove('open');
+  }
+  $('new-name').addEventListener('input', suggest);
+  $('new-name').addEventListener('focus', suggest);
+  document.addEventListener('click', e => { if (!e.target.closest('.picker')) $('suggest').classList.remove('open'); });
   // Which cameras a sound uses: the ones from the options, its own choice, or none.
   function cameraRow(s) {
     const row = el('div', 'cams');
@@ -436,12 +484,11 @@
     } catch (e) { $('add-err').textContent = String(e); }
     return false;
   }
-  $('add').addEventListener('click', async () => {
+  $('add').addEventListener('click', () => {
     const name = $('new-name').value.trim();
-    if (!name) return;
-    const body = {action: 'add', name};
-    if (catalog.includes(name)) body.classes = [name];
-    if (await changeSounds(body)) $('new-name').value = '';
+    if (!name) { $('new-name').focus(); return; }
+    const exact = catalog.find(c => c.toLowerCase() === name.toLowerCase());
+    addSound(exact || name, !!exact);
   });
   async function loadSounds() {
     try {

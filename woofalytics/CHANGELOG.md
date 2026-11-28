@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+- Adding a sound: the catalog opens as a list under the box and narrows as you type
+  (the previous list did not open on phones). The Sounds tab fits a narrow screen.
+
 ## 0.10.0
 - **Cameras per sound.** On the Sounds tab each sound chooses its cameras - the ones from
   the options, its own selection, or none - and whether a video is recorded. The list of
