@@ -18,5 +18,12 @@ each bark. The entities need an MQTT broker (for example the Mosquitto App). Aud
 processed on your machine; nothing is sent anywhere. See [the App's docs](woofalytics/DOCS.md)
 for the entities and options.
 
+## How it decides, in short
+Sound is scored in 80 ms windows; a bark is confirmed when 3 of the last 5 windows
+pass the threshold (0.88), then rate-limited to 4 events a minute. Every one of
+those numbers is an option — see "How a bark is decided — and how to tune it" in
+[the App's docs](woofalytics/DOCS.md), which also has a table of symptoms and the
+option to change for each.
+
 ## License
 MIT — see [LICENSE](woofalytics/rootfs/opt/woofalytics/LICENSE).

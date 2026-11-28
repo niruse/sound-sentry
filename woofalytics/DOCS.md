@@ -39,6 +39,38 @@ Clips (15 s before + 15 s after a bark) are saved to `/share/woofalytics` when
 `max_clips` are kept. Clips are recordings of your surroundings: they stay on your
 machine and nothing is sent anywhere.
 
+## How a bark is decided — and how to tune it
+Everything below is an option on the App's Configuration page; nothing is fixed in
+the code.
+
+1. **Window.** The sound is cut into windows of 80 ms. The model gives each one a
+   bark probability from 0 to 1. **Bark probability** shows the highest value of
+   the last 2 seconds, in %.
+2. **Threshold** (`threshold`, default 0.88). A window "counts" when its
+   probability reaches the threshold.
+3. **Confirmation** (`confirm_hits` of `confirm_windows`, default 3 of 5). A bark
+   is confirmed when that many of the last windows count — so one loud click over
+   the threshold is not a bark; about a quarter of a second of bark is.
+4. **Rate limit** (`min_seconds_between_events`, default 1;
+   `max_events_per_minute`, default 4). A confirmed bark becomes a **Bark** event
+   unless one just fired or the minute is full.
+5. **Barking** stays on for `barking_seconds` (default 10) after the last event.
+6. Per event: the audio clip is saved, and the cameras are photographed (see
+   Cameras), at most once per `camera_cooldown_seconds`.
+
+| You see | Change |
+|---|---|
+| Probability reaches 90 % but no Bark event (short or distant barks) | `confirm_hits` 2, or `threshold` 0.8 |
+| Probability stays at 40–70 % while your dog barks | lower `threshold` towards what you see |
+| Doors, claps or speech become barks | raise `threshold`, or `confirm_hits` 4 |
+| One barking fit floods your automations | lower `max_events_per_minute`, raise `min_seconds_between_events` |
+| Automations need a longer "is barking" state | raise `barking_seconds` |
+
+The defaults are the original Woofalytics values. The bundled model was trained on
+its author's own recordings, so other dogs, rooms and microphones often need a
+lower threshold: watch **Bark probability** during a few real barks, then choose.
+The log prints the values in use at start (`Detection: {...}`).
+
 ## Cameras
 List Home Assistant camera entities in `cameras` (for example `camera.front_gate`,
 `camera.yard` — any number). At each bark every camera is photographed and the
@@ -51,9 +83,9 @@ also record a video from each camera (the camera must support streaming).
 ## Options
 - `device`: part of the microphone's name to use. Empty (default): the first
   microphone found.
-- `threshold`: bark probability needed per window (default 0.88). Lower it if barks
-  are missed, raise it on false alarms; watch **Bark probability** while your dog
-  barks to choose.
+- `threshold`, `confirm_hits`, `confirm_windows`, `barking_seconds`,
+  `min_seconds_between_events`, `max_events_per_minute`: the detection logic, see
+  "How a bark is decided".
 - `save_clips`, `clip_seconds_before`, `clip_seconds_after`: the recording kept
   around each bark.
 - `max_clips`: how many clips to keep (default 200, about 1 GB; 0 keeps all). The

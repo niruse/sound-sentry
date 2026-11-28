@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+- The whole detection logic is configurable: confirmation (`confirm_hits` of
+  `confirm_windows`), rate limits, how long Barking stays on; `threshold` can go
+  down to 0.05. Defaults are unchanged. The docs explain each step and how to tune.
+
 ## 0.3.0
 - Cameras: choose any number of Home Assistant cameras in the options; each bark
   saves a picture from every one to the media folder `woofalytics`, and optionally

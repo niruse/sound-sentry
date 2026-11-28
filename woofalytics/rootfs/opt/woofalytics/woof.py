@@ -54,12 +54,37 @@ MODEL_FS = 16_000
 def load_options() -> dict:
     opts = {"device": "", "threshold": 0.88, "save_clips": True,
             "clip_seconds_before": 15, "clip_seconds_after": 15, "max_clips": 200,
-            "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30}
+            "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30,
+            "confirm_hits": 3, "confirm_windows": 5, "barking_seconds": 10,
+            "min_seconds_between_events": 1, "max_events_per_minute": 4}
     try:
         opts.update(json.loads(Path("/data/options.json").read_text()))
     except (OSError, ValueError):
         pass
     return opts
+
+
+def detection_settings(opts: dict) -> dict:
+    """The detection logic's numbers, from the options, kept inside sane limits.
+
+    Defaults are the original Woofalytics behaviour: a bark is confirmed when 3 of
+    the last 5 windows (80 ms each) are over the threshold, at most one event a
+    second and 4 a minute, and "Barking" stays on for 10 s after the last one.
+    """
+    def num(key, default, low, high, kind=int):
+        try:
+            return max(low, min(high, kind(opts.get(key, default))))
+        except (TypeError, ValueError):
+            return default
+    windows = num("confirm_windows", 5, 1, 25)
+    return {
+        "threshold": num("threshold", 0.88, 0.05, 0.99, float),
+        "confirm_windows": windows,
+        "confirm_hits": min(num("confirm_hits", 3, 1, 25), windows),
+        "barking_seconds": num("barking_seconds", 10, 1, 600),
+        "min_seconds_between_events": num("min_seconds_between_events", 1, 0, 60),
+        "max_events_per_minute": num("max_events_per_minute", 4, 1, 60),
+    }
 
 
 # -- the model, exactly as the original feeds it -----------------------------------------
@@ -405,8 +430,12 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     import pyaudio
 
     cameras = Cameras(opts, mqtt)
-    threshold = float(opts.get("threshold", 0.88))
-    ef = EventFilter()
+    cfg = detection_settings(opts)
+    threshold = cfg["threshold"]
+    LOG.info("Detection: %s", cfg)
+    ef = EventFilter(min_time_between_events_in_seconds=cfg["min_seconds_between_events"],
+                     max_number_of_events_in_time_t=cfg["max_events_per_minute"],
+                     time_t_for_max_events_seconds=60)
     recent: list[int] = []
     clips = Path("/share/woofalytics")
     before = int(opts.get("clip_seconds_before", 15) * 100)
@@ -484,8 +513,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                         peak = max(STATE.probs) if STATE.probs else 0.0
                     mqtt.publish("probability", f"{peak * 100:.0f}")
                     last_prob_pub = now
-                recent = (recent + [1 if p >= threshold else 0])[-5:]
-                if sum(recent) >= 3 and ef.fire():          # the original's confirmation
+                recent = (recent + [1 if p >= threshold else 0])[-cfg["confirm_windows"]:]
+                if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None
                     LOG.info("BARK p=%.2f direction=%s", p, doa)
                     cameras.on_bark()
@@ -504,7 +533,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                             mqtt.publish("barking", "OFF")
                             STATE.set("barking", "OFF")
                     last_bark_ref[0] = last_bark
-                    threading.Timer(10, _quiet).start()
+                    threading.Timer(cfg["barking_seconds"], _quiet).start()
                     if opts.get("save_clips", True) and saving_until is None:
                         saving_until = len(history) + after
                 if saving_until is not None and len(history) >= saving_until:

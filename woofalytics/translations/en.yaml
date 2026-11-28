@@ -7,8 +7,25 @@ configuration:
   threshold:
     name: Threshold
     description: >-
-      Bark probability (0.5-0.99) a moment of sound needs to count. Lower it if
-      barks are missed, raise it on false alarms.
+      Bark probability (0.05-0.99) a window of sound (80 ms) needs to count. Lower
+      it if barks are missed, raise it on false alarms.
+  confirm_hits:
+    name: Windows needed
+    description: >-
+      How many of the last "Windows looked at" must be over the threshold to
+      confirm a bark. Lower = more sensitive.
+  confirm_windows:
+    name: Windows looked at
+    description: How many recent windows (80 ms each) the confirmation looks at.
+  barking_seconds:
+    name: Barking stays on (seconds)
+    description: How long the Barking sensor stays on after the last bark.
+  min_seconds_between_events:
+    name: Seconds between events
+    description: Shortest time between two bark events.
+  max_events_per_minute:
+    name: Events per minute
+    description: At most this many bark events in a minute.
   save_clips:
     name: Save clips
     description: Save a recording around each bark to /share/woofalytics.
