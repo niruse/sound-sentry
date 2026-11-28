@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Woofalytics</title>
+<title>Sound Sentry</title>
 <style>
   :root { --bg:#f4f5f7; --card:#fff; --text:#1c1e21; --muted:#667085; --line:#e4e7ec;
           --accent:#1d4ed8; --warn:#c77c02; --bad:#b91c1c; }
@@ -79,7 +79,7 @@
 <body>
 <main>
   <header>
-    <h1>Woofalytics</h1>
+    <h1>Sound Sentry</h1>
     <select id="lang" aria-label="Language">
       <option value="en">English</option><option value="he">עברית</option><option value="ru">Русский</option>
     </select>
@@ -201,7 +201,7 @@
   };
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
                   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
-  const wanted = new URLSearchParams(location.search).get('lang') || store.get('woof-lang') ||
+  const wanted = new URLSearchParams(location.search).get('lang') || store.get('sentry-lang') ||
                  (navigator.language || 'en').slice(0, 2).replace('iw', 'he');
   let lang = T[wanted] ? wanted : 'en';
   const t = (key, ...args) => { const v = T[lang][key] ?? T.en[key] ?? key; return typeof v === 'function' ? v(...args) : v; };
@@ -222,7 +222,7 @@
     month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'});
 
   // ---- state ------------------------------------------------------------------------
-  let tab = store.get('woof-tab') || 'events';
+  let tab = store.get('sentry-tab') || 'events';
   let live = {}, current = [], shown = '', sounds = [], labels = [], catalog = [], filter = 'all';
   let cameraList = [], defaultCams = [], defaultVideo = false;
   // the built-in sounds have a name in each language; the others carry the name they were given
@@ -245,7 +245,7 @@
     for (const name of ['live', 'events', 'sounds', 'status']) {
       const b = el('button', name === tab ? 'on' : '', t(name));
       b.type = 'button';
-      b.addEventListener('click', () => { tab = name; store.set('woof-tab', tab); chrome(); });
+      b.addEventListener('click', () => { tab = name; store.set('sentry-tab', tab); chrome(); });
       nav.append(b);
       $('tab-' + name).classList.toggle('on', name === tab);
     }
@@ -499,7 +499,7 @@
     } catch (e) { /* restarting */ }
   }
 
-  $('lang').addEventListener('change', e => { lang = e.target.value; store.set('woof-lang', lang); chrome(); });
+  $('lang').addEventListener('change', e => { lang = e.target.value; store.set('sentry-lang', lang); chrome(); });
   chrome();
   loadSounds().then(pollEvents);
   pollLive();

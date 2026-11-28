@@ -49,7 +49,7 @@ configuration:
     description: At most this many bark events in a minute.
   save_clips:
     name: Save clips
-    description: Save the sound around each bark with its event (media folder "woofalytics").
+    description: Save the sound around each bark with its event (media folder "sound_sentry").
   clip_seconds_before:
     name: Seconds before the bark
     description: How much sound before the bark each clip holds.
@@ -65,7 +65,7 @@ configuration:
     name: Cameras
     description: >-
       Home Assistant camera entities to photograph at each bark, one per line, for
-      example camera.front_gate. Pictures go to the media folder "woofalytics".
+      example camera.front_gate. Pictures go to the media folder "sound_sentry".
   camera_record_seconds:
     name: Camera recording (seconds)
     description: Also record a video of this length from each camera, starting at the bark. 0 = pictures only.

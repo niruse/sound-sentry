@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0 - the App is now called Sound Sentry
+- It listens for more than dogs, so **Woofalytics is now Sound Sentry**. The bark model
+  of the original Woofalytics project is still what detects barks, and its author is
+  still credited.
+- The Home Assistant entities are named `..._sound_sentry_...`, the App's identifier is
+  `sound_sentry`, and events are kept in the media folder `sound_sentry`.
+- Coming from Woofalytics: install Sound Sentry from this repository and remove
+  Woofalytics. At its first start Sound Sentry moves the events you kept (with your
+  labels) and removes the old entities. Automations and dashboards that name the old
+  entities need the new names; the options have to be set again.
+
+(Entries below are from when the App was called Woofalytics.)
+
 ## 0.10.1
 - Adding a sound: the catalog opens as a list under the box and narrows as you type
   (the previous list did not open on phones). The Sounds tab fits a narrow screen.

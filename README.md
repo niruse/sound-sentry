@@ -1,36 +1,48 @@
-# Woofalytics for Home Assistant
+# Sound Sentry for Home Assistant
 
-A Home Assistant App (add-on) that listens to a microphone and tells Home
-Assistant when a dog barks — and, with a 2-microphone array, from which direction.
-Works with any microphone Home Assistant's audio service sees, on 64-bit machines
-(Raspberry Pi 4/5, Home Assistant Green/Yellow, Intel/AMD). It packages
-[Woofalytics](https://github.com/mdoulaty/woofalytics) by @mdoulaty (MIT): the
-model and the detection logic are his; this repository adds the App, MQTT
-entities, a start-up self-test and an ingress page.
+A Home Assistant App (add-on) that listens to a microphone and tells Home Assistant what
+it hears: a dog barking, a baby crying, a door bell — or any sound you add. Each event
+is kept with its sound clip and with pictures and video from the cameras you choose, so
+you can hear and see the moment together.
+
+- **Sounds are a list you edit**, not code: the bark, any of a general sound model's 521
+  sounds, or a sound of your own by name. Each sound has its own cameras.
+- **You teach it**: every event has a button per sound to say what it really was.
+- **Private**: everything runs and stays on your machine, and the App's page is reachable
+  only through Home Assistant.
+- Works with any microphone Home Assistant's audio service sees, on 64-bit machines
+  (Raspberry Pi 4/5, Home Assistant Green/Yellow, Intel/AMD). With a 2-microphone array it
+  also gives the direction.
+
+Sound Sentry grew out of [Woofalytics](https://github.com/mdoulaty/woofalytics) by
+@mdoulaty (MIT) and was called Woofalytics until version 0.11. His bark model and its
+detection logic are still what detects barks here.
 
 ## The microphone
 The original project used the two-microphone **Andrea PureAudio USB array**, because it
 needs no driver on a Raspberry Pi; this App was tried with the same one, and it gives the
 bark's direction. Any microphone Home Assistant sees works for detection. The original
 author's own explanation, and what it means here, is in
-[the App's docs](woofalytics/DOCS.md#the-microphone).
+[the App's docs](sound_sentry/DOCS.md#the-microphone).
 
 ![Andrea PureAudio USB array microphone](https://andreaelectronics.com/wp-content/uploads/2020/09/Andrea-PureAudio-New-USB-Array-Microphone-1024x424-1.jpg)
 
 ## The original project
-This App packages [Woofalytics](https://github.com/mdoulaty/woofalytics) by @mdoulaty. A copy
-of its README, with its pictures and its MIT license, is kept unchanged in
+The bark detector is [Woofalytics](https://github.com/mdoulaty/woofalytics) by @mdoulaty. A
+copy of its README, with its pictures and its MIT license, is kept unchanged in
 [docs/original](docs/original/README.md), so its explanations stay available here.
 
 ## Install
 1. Settings → Apps → App store → ⋮ → Repositories → add
-   `https://github.com/niruse/woofalytics-addon`.
-2. Install **Woofalytics**, plug in the microphone, start it.
+   `https://github.com/niruse/sound-sentry`.
+2. Install **Sound Sentry**, plug in the microphone, start it.
 
-Optionally it photographs (and records) any Home Assistant cameras you choose at
-each bark, and its page shows each bark's sound next to what the cameras saw. The entities need an MQTT broker (for example the Mosquitto App). Audio is
-processed on your machine; nothing is sent anywhere. See [the App's docs](woofalytics/DOCS.md)
-for the entities and options.
+The Home Assistant entities need an MQTT broker (for example the Mosquitto App). See
+[the App's docs](sound_sentry/DOCS.md) for the entities and options.
+
+**Coming from Woofalytics?** Install Sound Sentry from this repository and remove
+Woofalytics; the events you kept and your labels move over at the first start. See the
+[changelog](sound_sentry/CHANGELOG.md).
 
 ## Dashboard and automations
 
@@ -63,8 +75,8 @@ barking, and one for an unplugged microphone.
 Sound is scored in 80 ms windows; a bark is confirmed when 3 of the last 5 windows
 pass the threshold (0.88), then rate-limited to 4 events a minute. Every one of
 those numbers is an option — see "How a bark is decided — and how to tune it" in
-[the App's docs](woofalytics/DOCS.md), which also has a table of symptoms and the
+[the App's docs](sound_sentry/DOCS.md), which also has a table of symptoms and the
 option to change for each.
 
 ## License
-MIT — see [LICENSE](woofalytics/rootfs/opt/woofalytics/LICENSE).
+MIT — see [LICENSE](sound_sentry/rootfs/opt/sound_sentry/LICENSE).

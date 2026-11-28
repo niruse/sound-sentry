@@ -1,6 +1,6 @@
 """Checks that need no microphone, model or Home Assistant.
 
-Run:  python tests/test_woof.py woofalytics/rootfs/opt/woofalytics
+Run:  python tests/test_sentry.py sound_sentry/rootfs/opt/sound_sentry
 """
 import os
 import pathlib
@@ -21,24 +21,24 @@ except ImportError:
     sys.exit("these tests need numpy: pip install numpy")
 sys.path.insert(0, sys.argv[1])
 os.environ["SUPERVISOR_TOKEN"] = "test-token"
-import woof  # noqa: E402
+import sentry  # noqa: E402
 import sounds as sounds_mod  # noqa: E402
 
 CATALOG = ["Speech", "Dog", "Bark", "Baby cry, infant cry", "Doorbell", "Glass"]
-woof.SOUNDS = sounds_mod.Sounds(pathlib.Path(tempfile.mkdtemp()) / "sounds.json", CATALOG)
+sentry.SOUNDS = sounds_mod.Sounds(pathlib.Path(tempfile.mkdtemp()) / "sounds.json", CATALOG)
 
 # -- microphones
 out = ("0\tauto_null.monitor\tmodule-null-sink.c\ts16le 2ch 44100Hz\tSUSPENDED\n"
        "1\talsa_output.x.monitor\tm\ts16le 2ch 48000Hz\tIDLE\n"
        "2\talsa_input.usb-Andrea-00.analog-stereo\tmodule-alsa-card.c\ts16le 2ch 44100Hz\tRUNNING\n"
        "3\talsa_input.usb-Generic_Mic.mono-fallback\tm\ts16le 1ch 48000Hz\tIDLE\n")
-m = woof.parse_sources(out)
+m = sentry.parse_sources(out)
 assert m == {"alsa_input.usb-Andrea-00.analog-stereo": 2,
              "alsa_input.usb-Generic_Mic.mono-fallback": 1}, m
-assert woof.pick_source(m, "").startswith("alsa_input.usb-Andrea")
-assert woof.pick_source(m, "generic").endswith("mono-fallback")
-assert woof.pick_source(m, "nothing").startswith("alsa_input.usb-Andrea")
-assert woof.pick_source({}, "x") is None and woof.parse_sources("") == {}
+assert sentry.pick_source(m, "").startswith("alsa_input.usb-Andrea")
+assert sentry.pick_source(m, "generic").endswith("mono-fallback")
+assert sentry.pick_source(m, "nothing").startswith("alsa_input.usb-Andrea")
+assert sentry.pick_source({}, "x") is None and sentry.parse_sources("") == {}
 print("microphones ok")
 
 # -- how loud the microphone is
@@ -57,11 +57,11 @@ Source #2
 \tMute: yes
 \tVolume: mono: 65536 / 100% / 0.00 dB
 """
-assert woof.parse_volume(PACTL, "alsa_input.usb-Example_Mic-00.analog-stereo") == "30%"
-assert woof.parse_volume(PACTL, "alsa_input.usb-Other-00.mono") == "muted"
-assert woof.parse_volume(PACTL, "alsa_output.x.monitor") == "100%"
-assert woof.parse_volume(PACTL, "no.such.source") is None and woof.parse_volume("", "x") is None
-assert woof.suggested_gain(-36) == 30 and woof.suggested_gain(-3) == 0 and woof.suggested_gain(-80) == 40
+assert sentry.parse_volume(PACTL, "alsa_input.usb-Example_Mic-00.analog-stereo") == "30%"
+assert sentry.parse_volume(PACTL, "alsa_input.usb-Other-00.mono") == "muted"
+assert sentry.parse_volume(PACTL, "alsa_output.x.monitor") == "100%"
+assert sentry.parse_volume(PACTL, "no.such.source") is None and sentry.parse_volume("", "x") is None
+assert sentry.suggested_gain(-36) == 30 and sentry.suggested_gain(-3) == 0 and sentry.suggested_gain(-80) == 40
 print("volume ok")
 
 # -- the second opinion (YAMNet)
@@ -106,10 +106,10 @@ else:
     print("second opinion: no LiteRT here, only the arithmetic was checked -", judge.why)
 
 # -- detection settings
-d = woof.detection_settings({})
+d = sentry.detection_settings({})
 assert d == {"threshold": 0.88, "confirm_windows": 5, "confirm_hits": 3, "barking_seconds": 10,
              "min_seconds_between_events": 1, "max_events_per_minute": 4}, d
-d = woof.detection_settings({"threshold": "0.7", "confirm_hits": 9, "confirm_windows": 4,
+d = sentry.detection_settings({"threshold": "0.7", "confirm_hits": 9, "confirm_windows": 4,
                              "barking_seconds": 0, "max_events_per_minute": "x"})
 assert d["threshold"] == 0.7 and d["confirm_hits"] == 4 and d["confirm_windows"] == 4
 assert d["barking_seconds"] == 1 and d["max_events_per_minute"] == 4
@@ -125,15 +125,15 @@ for ev in ("20260101-100000", "20260101-110000", "20260102-090000"):
 (folder / "20260101-110000_yard_cam_3_110001.mp4").write_bytes(b"0123456789")
 (folder / "notes.txt").write_text("not an event")
 (folder / "20260101-110000_../evil_110001.jpg".replace("/", "_")).write_bytes(b"x")
-meta = woof.note_event(folder, "20260101-110000", 0.9, 90, 15.0)
+meta = sentry.note_event(folder, "20260101-110000", 0.9, 90, 15.0)
 assert abs(meta.pop("bark_epoch") - time.time()) < 5
 assert meta == {"barks": 1, "probability": 0.9, "direction": 90, "audio_bark_at": 15.0, "kind": "bark"}, meta
-assert woof.note_event(folder, "20260101-100000", 0.0, None, 12.0, kind="manual")["kind"] == "manual"
-meta = woof.note_event(folder, "20260101-110000", 0.95, 80)
-meta = woof.note_event(folder, "20260101-110000", 0.89, 10)
+assert sentry.note_event(folder, "20260101-100000", 0.0, None, 12.0, kind="manual")["kind"] == "manual"
+meta = sentry.note_event(folder, "20260101-110000", 0.95, 80)
+meta = sentry.note_event(folder, "20260101-110000", 0.89, 10)
 assert meta["barks"] == 3 and meta["probability"] == 0.95 and meta["direction"] == 80
 assert meta["audio_bark_at"] == 15.0
-evs = woof.list_events(folder)
+evs = sentry.list_events(folder)
 assert [e["id"] for e in evs] == ["20260102-090000", "20260101-110000", "20260101-100000"]
 mid = evs[1]
 assert mid["audio"] == "20260101-110000.wav" and mid["barks"] == 3 and mid["direction"] == 80
@@ -141,22 +141,22 @@ assert [(p["camera"], p["at"]) for p in mid["pictures"]] == [
     ("gate_cam", "110001"), ("yard_cam_3", "110001"), ("yard_cam_3", "110020")], mid["pictures"]
 assert [v["file"] for v in mid["videos"]] == ["20260101-110000_yard_cam_3_110001.mp4"]
 assert evs[0]["pictures"] == [] and evs[0]["probability"] is None
-assert not woof.EVENT_RE.match("../etc/passwd") and not woof.EVENT_RE.match("20260101-110000_a/b_110001.jpg")
-assert woof.prune_events(folder, 0) == 0
-assert woof.prune_events(folder, 2) == 1
+assert not sentry.EVENT_RE.match("../etc/passwd") and not sentry.EVENT_RE.match("20260101-110000_a/b_110001.jpg")
+assert sentry.prune_events(folder, 0) == 0
+assert sentry.prune_events(folder, 2) == 1
 left = sorted(f.name for f in folder.iterdir())
 assert "20260101-100000.wav" not in left and "notes.txt" in left
 assert "20260101-110000_gate_cam_110001.jpg" in left and "20260102-090000.wav" in left
-assert woof.list_events(pathlib.Path("/no/such/folder")) == []
+assert sentry.list_events(pathlib.Path("/no/such/folder")) == []
 print("events ok")
 
 # -- the microphone's sound in the videos
-assert woof.parse_duration("  Duration: 00:00:20.03, start: 0.000000, bitrate") == 20.03
-assert woof.parse_duration("Duration: 01:02:03.5,") == 3723.5
-assert woof.parse_duration("no such line") is None and woof.parse_duration(None) is None
+assert sentry.parse_duration("  Duration: 00:00:20.03, start: 0.000000, bitrate") == 20.03
+assert sentry.parse_duration("Duration: 01:02:03.5,") == 3723.5
+assert sentry.parse_duration("no such line") is None and sentry.parse_duration(None) is None
 # bark at t=1000, 15 s into the clip (clip starts at 985); a 20 s video ended at 1022 -> began at 1002
-assert woof.sound_offset(1000.0, 15.0, 1022.0, 20.0) == 17.0
-exe = woof.ffmpeg_exe()
+assert sentry.sound_offset(1000.0, 15.0, 1022.0, 20.0) == 17.0
+exe = sentry.ffmpeg_exe()
 if exe:
     import subprocess
     import wave
@@ -169,14 +169,14 @@ if exe:
         wf.setsampwidth(2)
         wf.setframerate(44100)
         wf.writeframes(b" " * 2 * 44100 * 30)          # 30 s
-    assert abs(woof.video_seconds(exe, video) - 6.0) < 0.3
-    assert woof.wait_for_file(video, 5, step=0.2) and not woof.wait_for_file(work / "none.mp4", 0.5, step=0.2)
-    assert woof.add_sound(exe, video, audio, 17.0) is True
+    assert abs(sentry.video_seconds(exe, video) - 6.0) < 0.3
+    assert sentry.wait_for_file(video, 5, step=0.2) and not sentry.wait_for_file(work / "none.mp4", 0.5, step=0.2)
+    assert sentry.add_sound(exe, video, audio, 17.0) is True
     info = subprocess.run([exe, "-hide_banner", "-i", str(video)], capture_output=True, text=True).stderr
     assert "Video:" in info and "Audio: aac" in info, info
-    assert abs(woof.parse_duration(info) - 13.0) < 0.5, info   # sound from 17 s to 30 s outlasts the picture
+    assert abs(sentry.parse_duration(info) - 13.0) < 0.5, info   # sound from 17 s to 30 s outlasts the picture
     assert sorted(f.name for f in work.iterdir()) == ["20260101-120000.wav", "20260101-120000_cam_120001.mp4"]
-    assert woof.add_sound(exe, work / "missing.mp4", audio, 0) is False
+    assert sentry.add_sound(exe, work / "missing.mp4", audio, 0) is False
     print("video sound ok (real ffmpeg)")
 else:
     print("video sound: ffmpeg not installed here, only the arithmetic was checked")
@@ -187,41 +187,53 @@ for ev in ("20260201-100000", "20260201-110000", "20260201-120000", "20260201-13
     (lab / f"{ev}.wav").write_bytes(b"RIFF")
     (lab / f"{ev}_gate_cam_100001.jpg").write_bytes(b"jpg")
     (lab / f"{ev}_gate_cam_100001.mp4").write_bytes(b"mp4")
-woof.note_event(lab, "20260201-100000", 0.9, 90, 15.0)
-assert woof.set_label(lab, "20260201-100000", "bark")["label"] == "bark"
-assert woof.set_label(lab, "20260201-110000", "not_bark")["label"] == "other"   # the old name, kept
-assert woof.read_label(lab, "20260201-100000") == "bark" and woof.read_label(lab, "20260201-120000") is None
-assert woof.set_label(lab, "20260201-100000", "meow") is None          # not a label
-assert woof.set_label(lab, "20260201-130000", "baby_cry")["label"] == "baby_cry"
-assert woof.set_label(lab, "20260201-130000", None) is not None and woof.read_label(lab, "20260201-130000") is None
-assert woof.set_label(lab, "20260209-999999", "bark") is None          # no such event
-assert woof.set_label(lab, "../20260201-100000", "bark") is None       # not an event name
+sentry.note_event(lab, "20260201-100000", 0.9, 90, 15.0)
+assert sentry.set_label(lab, "20260201-100000", "bark")["label"] == "bark"
+assert sentry.set_label(lab, "20260201-110000", "not_bark")["label"] == "other"   # the old name, kept
+assert sentry.read_label(lab, "20260201-100000") == "bark" and sentry.read_label(lab, "20260201-120000") is None
+assert sentry.set_label(lab, "20260201-100000", "meow") is None          # not a label
+assert sentry.set_label(lab, "20260201-130000", "baby_cry")["label"] == "baby_cry"
+assert sentry.set_label(lab, "20260201-130000", None) is not None and sentry.read_label(lab, "20260201-130000") is None
+assert sentry.set_label(lab, "20260209-999999", "bark") is None          # no such event
+assert sentry.set_label(lab, "../20260201-100000", "bark") is None       # not an event name
 kept = json_mod = __import__("json").loads((lab / "20260201-100000.json").read_text())
 assert kept["probability"] == 0.9 and kept["label"] == "bark" and kept["labelled_at"] > 0
-labelled = {e["id"]: e["label"] for e in woof.list_events(lab)}
+labelled = {e["id"]: e["label"] for e in sentry.list_events(lab)}
 assert labelled == {"20260201-130000": None, "20260201-120000": None,
                     "20260201-110000": "other", "20260201-100000": "bark"}, labelled
-assert "label" not in woof.set_label(lab, "20260201-110000", None)     # taken off again
-assert woof.set_label(lab, "20260201-110000", "other")["label"] == "other"
-woof.set_label(lab, "20260201-120000", None)                            # unlabelled, has a JSON now
+assert "label" not in sentry.set_label(lab, "20260201-110000", None)     # taken off again
+assert sentry.set_label(lab, "20260201-110000", "other")["label"] == "other"
+sentry.set_label(lab, "20260201-120000", None)                            # unlabelled, has a JSON now
 # keep the newest 1: 130000 stays whole, 120000 (unlabelled) goes, the two labelled keep clip + JSON
-assert woof.prune_events(lab, 1) == 1
+assert sentry.prune_events(lab, 1) == 1
 left = sorted(f.name for f in lab.iterdir())
 assert left == ["20260201-100000.json", "20260201-100000.wav",
                 "20260201-110000.json", "20260201-110000.wav",
                 "20260201-130000.json", "20260201-130000.wav", "20260201-130000_gate_cam_100001.jpg",
                 "20260201-130000_gate_cam_100001.mp4"], left
-assert woof.prune_events(lab, 1) == 0                                   # nothing more to remove
+assert sentry.prune_events(lab, 1) == 0                                   # nothing more to remove
+# -- the App's former name: its event files come along
+old, new = pathlib.Path(tempfile.mkdtemp()) / "woofalytics", pathlib.Path(tempfile.mkdtemp()) / "sound_sentry"
+old.mkdir()
+for name in ("20260301-100000.wav", "20260301-100000.json", "20260301-100000_gate_cam_100001.jpg", "notes.txt"):
+    (old / name).write_bytes(b"x")
+new.mkdir()
+(new / "20260301-100000.json").write_bytes(b"kept")                       # never overwritten
+assert sentry.move_old_events(old, new) == 2
+assert sorted(f.name for f in new.iterdir()) == ["20260301-100000.json", "20260301-100000.wav",
+                                                   "20260301-100000_gate_cam_100001.jpg"]
+assert (new / "20260301-100000.json").read_bytes() == b"kept" and old.is_dir()   # notes.txt is not ours
+assert sentry.move_old_events(pathlib.Path("/no/such/place"), new) == 0
 print("labels ok")
 
 # -- Range header
-assert woof.parse_range(None, 10) == (0, 9, False)
-assert woof.parse_range("bytes=2-5", 10) == (2, 5, True)
-assert woof.parse_range("bytes=4-", 10) == (4, 9, True)
-assert woof.parse_range("bytes=-3", 10) == (7, 9, True)
-assert woof.parse_range("bytes=0-999", 10) == (0, 9, True)
-assert woof.parse_range("bytes=20-30", 10) is None
-assert woof.parse_range("bytes=x-y", 10) is None
+assert sentry.parse_range(None, 10) == (0, 9, False)
+assert sentry.parse_range("bytes=2-5", 10) == (2, 5, True)
+assert sentry.parse_range("bytes=4-", 10) == (4, 9, True)
+assert sentry.parse_range("bytes=-3", 10) == (7, 9, True)
+assert sentry.parse_range("bytes=0-999", 10) == (0, 9, True)
+assert sentry.parse_range("bytes=20-30", 10) is None
+assert sentry.parse_range("bytes=x-y", 10) is None
 print("range ok")
 
 
@@ -237,7 +249,7 @@ class FakeMqtt:
 
 
 mq = FakeMqtt()
-c = woof.Cameras({"cameras": ["camera.Front_Gate", " camera.yard ", "camera.front_gate",
+c = sentry.Cameras({"cameras": ["camera.Front_Gate", " camera.yard ", "camera.front_gate",
                               "light.x", "", "camera.bad-name"],
                   "camera_record_seconds": 10, "camera_cooldown_seconds": 30, "keep_events": 50}, mq)
 assert c.cams == ["camera.front_gate", "camera.yard"], c.cams
@@ -257,11 +269,11 @@ c.capture("20260101-000000_{cam}_000005")
 time.sleep(0.3)
 files = sorted(f.name for f in c.FOLDER.iterdir())
 assert files == ["20260101-000000_front_gate_000005.jpg"], files
-assert all(woof.EVENT_RE.match(f) for f in files)
+assert all(sentry.EVENT_RE.match(f) for f in files)
 assert mq.raw == [("picture", b"\xff\xd8jpeg")], mq.raw
 rec = [b for p, b in calls if p == "services/camera/record"]
 assert len(rec) == 2 and rec[0]["duration"] == 10
-assert rec[0]["filename"] == "/media/woofalytics/20260101-000000_front_gate_000005.mp4", rec
+assert rec[0]["filename"] == "/media/sound_sentry/20260101-000000_front_gate_000005.mp4", rec
 got = []
 c.capture = lambda stamp, cams, record: got.append(stamp)
 assert c.on_bark("20260101-000000", now=1000.0) is True
@@ -270,13 +282,13 @@ assert c.on_bark("20260101-000000", now=1031.0) is True
 assert c.on_bark("20260101-000040", now=1032.0) is True   # a new event: always
 time.sleep(0.2)
 assert len(got) == 3 and got[0].startswith("20260101-000000_{cam}_"), got
-assert woof.Cameras({}, mq).on_bark("20260101-000000") is False
+assert sentry.Cameras({}, mq).on_bark("20260101-000000") is False
 # what one sound asks for: its cameras and whether it wants a video
-plan = woof.Cameras({"cameras": ["camera.a", "camera.b"], "camera_record_seconds": 0}, mq)
+plan = sentry.Cameras({"cameras": ["camera.a", "camera.b"], "camera_record_seconds": 0}, mq)
 assert plan.plan(None) == (["camera.a", "camera.b"], 0) and plan.plan({"cameras": None, "video": None}) == (["camera.a", "camera.b"], 0)
 assert plan.plan({"cameras": ["camera.c"], "video": True}) == (["camera.c"], 20)      # no length set: 20 s
 assert plan.plan({"cameras": [], "video": True}) == ([], 20) and plan.plan({"cameras": None, "video": False})[1] == 0
-long = woof.Cameras({"cameras": [], "camera_record_seconds": 45}, mq)
+long = sentry.Cameras({"cameras": [], "camera_record_seconds": 45}, mq)
 assert long.plan({"video": True}) == ([], 45) and long.plan({"cameras": ["camera.c"]}) == (["camera.c"], 45)
 shots = []
 long.capture = lambda stamp, cams, record: shots.append((cams, record))
@@ -292,9 +304,9 @@ assert long.available() == [{"id": "camera.gate", "name": "Front gate"}, {"id": 
 print("cameras ok")
 
 # -- the web page: events list and files, over real HTTP
-woof.EVENTS = folder
-assert woof.Page.allowed == {"172.30.32.2"}            # the default: Home Assistant ingress only
-srv = ThreadingHTTPServer(("127.0.0.1", 0), woof.Page)
+sentry.EVENTS = folder
+assert sentry.Page.allowed == {"172.30.32.2"}            # the default: Home Assistant ingress only
+srv = ThreadingHTTPServer(("127.0.0.1", 0), sentry.Page)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
 
@@ -311,7 +323,7 @@ def get(path, headers=None):
 import json  # noqa: E402
 for path in ("/", "/api/events", "/api/bark", "/media/20260101-110000_yard_cam_3_110001.mp4"):
     assert get(path)[0] == 403, path                    # this test is not the ingress gateway
-woof.Page.allowed = frozenset({"127.0.0.1"})
+sentry.Page.allowed = frozenset({"127.0.0.1"})
 st, hd, body = get("/api/events")
 assert st == 200 and [e["id"] for e in json.loads(body)] == ["20260102-090000", "20260101-110000"]
 st, hd, body = get("/media/20260101-110000_yard_cam_3_110001.mp4")
@@ -374,17 +386,17 @@ st, changed = post("/api/sounds", {"action": "update", "id": "baby_cry", "enable
 assert st == 200 and changed["sound"]["enabled"] is True and changed["sound"]["threshold"] == 0.99
 assert post("/api/sounds", {"action": "remove", "id": "bark"})[0] == 400            # built in
 assert post("/api/sounds", {"action": "remove", "id": "washing_machine_beep"})[0] == 200
-assert woof.read_label(folder, "20260101-110000") is None                           # its label means nothing now
+assert sentry.read_label(folder, "20260101-110000") is None                           # its label means nothing now
 assert post("/api/sounds", {"action": "explode"})[0] == 400
-stored = sounds_mod.Sounds(woof.SOUNDS.path, CATALOG)                                # read back from the file
+stored = sounds_mod.Sounds(sentry.SOUNDS.path, CATALOG)                                # read back from the file
 assert [x["id"] for x in stored.all()] == ["bark", "baby_cry", "doorbell"] and stored.get("baby_cry")["enabled"]
 assert sounds_mod.slug("  Door bell! ") == "door_bell" and sounds_mod.slug("9 lives") == "s_9_lives" and sounds_mod.slug("!!") == ""
-woof.RECORD.clear()
-assert post("/api/record", {}) == (200, {"ok": True}) and woof.RECORD.is_set()
-woof.RECORD.clear()
+sentry.RECORD.clear()
+assert post("/api/record", {}) == (200, {"ok": True}) and sentry.RECORD.is_set()
+sentry.RECORD.clear()
 post("/api/label", {"id": "20260101-110000", "label": None})
-woof.Page.allowed = woof.INGRESS_ONLY
+sentry.Page.allowed = sentry.INGRESS_ONLY
 assert post("/api/label", {"id": "20260101-110000", "label": "bark"})[0] == 403     # not the gateway
-assert woof.read_label(folder, "20260101-110000") is None
+assert sentry.read_label(folder, "20260101-110000") is None
 srv.shutdown()
 print("web ok")

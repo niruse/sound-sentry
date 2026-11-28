@@ -6,7 +6,7 @@ Two pictures are written to examples/images/:
 
   dashboard-barks.png   examples/dashboard.yaml, drawn as HTML in Home Assistant's dark
                         style from the dashboard file itself (cards, names, templates);
-  events-page.png       the App's own page (rootfs/opt/woofalytics/html/main.html, the real
+  events-page.png       the App's own page (rootfs/opt/sound_sentry/html/main.html, the real
                         file) fed with invented bark events.
 
 Nothing real is shown: the readings are placeholders and the camera pictures are drawn
@@ -31,7 +31,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "images"
-PAGE = HERE.parent / "woofalytics" / "rootfs" / "opt" / "woofalytics" / "html" / "main.html"
+PAGE = HERE.parent / "sound_sentry" / "rootfs" / "opt" / "sound_sentry" / "html" / "main.html"
 NOW = datetime(2026, 5, 18, 21, 30, 12, tzinfo=timezone.utc)
 
 
@@ -41,13 +41,13 @@ def ago(**kw) -> datetime:
 
 # --- invented sample readings ---------------------------------------------------------
 STATES: dict[str, tuple[str, dict]] = {
-    "binary_sensor.woofalytics_barking": ("off", {}),
-    "sensor.woofalytics_bark_probability": ("7", {"unit": "%"}),
-    "sensor.woofalytics_bark_direction": ("90", {"unit": "°"}),
-    "sensor.woofalytics_microphone": ("alsa_input.usb-Example_USB_Microphone-00.analog-stereo", {}),
-    "sensor.woofalytics_self_test": ("found 17/17 barks, 0 false alarms", {}),
-    "event.woofalytics_bark": (ago(minutes=4).isoformat(), {"probability": 0.96, "direction": 90}),
-    "image.woofalytics_last_bark_picture": (ago(minutes=4).isoformat(), {}),
+    "binary_sensor.sound_sentry_barking": ("off", {}),
+    "sensor.sound_sentry_bark_probability": ("7", {"unit": "%"}),
+    "sensor.sound_sentry_bark_direction": ("90", {"unit": "°"}),
+    "sensor.sound_sentry_microphone": ("alsa_input.usb-Example_USB_Microphone-00.analog-stereo", {}),
+    "sensor.sound_sentry_self_test": ("found 17/17 barks, 0 false alarms", {}),
+    "event.sound_sentry_bark": (ago(minutes=4).isoformat(), {"probability": 0.96, "direction": 90}),
+    "image.sound_sentry_last_bark_picture": (ago(minutes=4).isoformat(), {}),
 }
 BARKS = [ago(minutes=4), ago(minutes=47), ago(hours=1, minutes=52), ago(hours=5, minutes=10),
          ago(hours=9, minutes=31), ago(hours=20, minutes=5)]
@@ -190,7 +190,7 @@ def card_html(card) -> str:
         return f'<div class="{cls}"><div class="title">{html.escape(card["title"])}</div>{graph(card)}</div>'
     if kind == "logbook":
         rows = "".join(
-            f'<div class="row"><span class="dot"></span><span>Woofalytics Bark detected an event</span>'
+            f'<div class="row"><span class="dot"></span><span>Sound Sentry Bark detected an event</span>'
             f'<span class="when">{relative_time(b)} ago</span></div>' for b in BARKS)
         return f'<div class="{cls}"><div class="title">{html.escape(card["title"])}</div>{rows}</div>'
     return f'<div class="{cls}">{html.escape(kind)}</div>'
@@ -232,11 +232,11 @@ def events_html() -> str:
     pics = {"yard": data_uri(scene("yard")), "gate": data_uri(scene("gate"))}
     stub = f"""<script>
 const SAMPLE = {{'api/bark': {{bark_probability: 0.07, threshold: 0.88,
-  microphone: {json.dumps(STATES['sensor.woofalytics_microphone'][0])}, self_test: 'found 17/17 barks, 0 false alarms'}},
+  microphone: {json.dumps(STATES['sensor.sound_sentry_microphone'][0])}, self_test: 'found 17/17 barks, 0 false alarms'}},
   'api/events': {json.dumps(EVENTS)},
   'api/sounds': {json.dumps(SOUNDS)}}};
 window.fetch = async url => ({{json: async () => SAMPLE[url]}});
-try {{ localStorage.setItem('woof-lang', 'en'); localStorage.setItem('woof-tab', 'events'); }} catch (e) {{}}
+try {{ localStorage.setItem('sentry-lang', 'en'); localStorage.setItem('sentry-tab', 'events'); }} catch (e) {{}}
 const PICS = {json.dumps(pics)};
 setInterval(() => {{                       // drawn pictures instead of camera files
   document.querySelectorAll('figure img, figure video').forEach(m => {{

@@ -1,25 +1,24 @@
-"""Woofalytics as a Home Assistant App (add-on).
+"""Sound Sentry: a Home Assistant App (add-on) that listens to a microphone.
 
-Dog-bark detection and direction of arrival from a 2-microphone USB array, after
-Mortaza Doulaty's Woofalytics (https://github.com/mdoulaty/woofalytics, MIT, see
-LICENSE). The model, the 80 ms feature window (8 x 10 ms blocks -> 16 kHz ->
-80 log-mel bins x 6 frames = 480 features), the 0.88 threshold, the "3 of the last
-5 windows" confirmation and the rate limit are his. What changed for Home Assistant:
+It began as a packaging of Mortaza Doulaty's Woofalytics
+(https://github.com/mdoulaty/woofalytics, MIT, see LICENSE): his bark model, his
+80 ms feature window (8 x 10 ms blocks -> 16 kHz -> 80 log-mel bins x 6 frames =
+480 features), his 0.88 threshold, his "3 of the last 5 windows" confirmation and
+his rate limit are still the "original" bark detector here. Around it:
 
-  - any microphone Home Assistant's audio service has (the first real one, or
-    the one named in the `device` option); a mono microphone detects barks just
-    the same and simply reports no direction. No microphone is not a crash: it
-    waits and retries, and says so;
-  - MQTT discovery instead of IFTTT: a "barking" sensor, the bark probability,
-    the direction, the microphone in use, and a "bark" event to automate on;
-  - every bark is one "event" in /media/woofalytics: its sound clip, a picture
-    (and video) from each chosen camera and a small JSON, all named by the bark's
-    time, so the web page shows what was heard next to what was seen;
-  - the web page works behind ingress (relative URLs);
-  - cameras: the Home Assistant cameras listed in the `cameras` option are
-    photographed (and optionally recorded) at each bark, into /media/woofalytics;
-  - a self-test at start runs the model on a labelled recording from the
-    original repo, so a working pipeline is proven before any microphone.
+  - any microphone Home Assistant's audio service has; a mono one detects just
+    the same and reports no direction. No microphone is not a crash;
+  - sounds are a list (sounds.py): the bark, any of a general model's 521 sounds,
+    or a sound of your own, each with its own cameras;
+  - every event is kept in /media/sound_sentry: its sound clip, a picture (and
+    video, with the microphone's sound in it) from each camera, and a small JSON;
+  - MQTT discovery: sensors and an event entity in Home Assistant;
+  - a page behind ingress to listen, label, add sounds and record examples;
+  - a self-test at start runs the bark model on a labelled recording from the
+    original repository.
+
+Until version 0.11 the App itself was called Woofalytics: its old Home Assistant
+entities are removed and its old event files moved over at start (see legacy()).
 """
 
 from __future__ import annotations
@@ -47,7 +46,7 @@ from second_opinion import Judge, level_db
 from sounds import OTHER, Sounds
 
 HERE = Path(__file__).resolve().parent
-LOG = logging.getLogger("woofalytics")
+LOG = logging.getLogger("sound_sentry")
 
 FS = 44_100            # capture rate
 CHUNK = 441            # 10 ms per read
@@ -167,7 +166,7 @@ def self_test(det: Detector, threshold: float) -> dict:
 # -- MQTT (Home Assistant discovery) --------------------------------------------------------
 
 class Mqtt:
-    BASE = "woofalytics"
+    BASE = "sound_sentry"
 
     def __init__(self) -> None:
         self.client = None
@@ -177,7 +176,7 @@ class Mqtt:
             if not info:
                 LOG.warning("No MQTT service from the Supervisor: running without Home Assistant entities")
                 return
-            c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="woofalytics")
+            c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="sound_sentry")
             c.username_pw_set(info.get("username"), info.get("password"))
             c.will_set(f"{self.BASE}/status", "offline", retain=True)
             c.on_connect = lambda *a, **k: self._announce()
@@ -198,47 +197,52 @@ class Mqtt:
             return json.load(r).get("data")
 
     def _announce(self) -> None:
-        dev = {"identifiers": ["woofalytics"], "name": "Woofalytics",
-               "manufacturer": "Woofalytics (mdoulaty)", "model": "Bark detector"}
+        dev = {"identifiers": ["sound_sentry"], "name": "Sound Sentry",
+               "manufacturer": "Sound Sentry", "model": "Sound detector"}
         avail = {"availability_topic": f"{self.BASE}/status"}
         entities = {
-            "binary_sensor/woofalytics/barking/config": {
-                "name": "Barking", "unique_id": "woofalytics_barking", "device_class": "sound",
+            "binary_sensor/sound_sentry/barking/config": {
+                "name": "Barking", "unique_id": "sound_sentry_barking", "device_class": "sound",
                 "state_topic": f"{self.BASE}/barking", "payload_on": "ON", "payload_off": "OFF"},
-            "sensor/woofalytics/bark_probability/config": {
-                "name": "Bark probability", "unique_id": "woofalytics_bark_probability",
+            "sensor/sound_sentry/bark_probability/config": {
+                "name": "Bark probability", "unique_id": "sound_sentry_bark_probability",
                 "state_topic": f"{self.BASE}/probability", "unit_of_measurement": "%",
                 "state_class": "measurement", "icon": "mdi:dog"},
-            "sensor/woofalytics/direction/config": {
-                "name": "Bark direction", "unique_id": "woofalytics_direction",
+            "sensor/sound_sentry/direction/config": {
+                "name": "Bark direction", "unique_id": "sound_sentry_direction",
                 "state_topic": f"{self.BASE}/direction", "unit_of_measurement": "°",
                 "icon": "mdi:compass"},
-            "sensor/woofalytics/microphone/config": {
-                "name": "Microphone", "unique_id": "woofalytics_microphone",
+            "sensor/sound_sentry/microphone/config": {
+                "name": "Microphone", "unique_id": "sound_sentry_microphone",
                 "state_topic": f"{self.BASE}/microphone", "entity_category": "diagnostic",
                 "icon": "mdi:microphone"},
-            "sensor/woofalytics/self_test/config": {
-                "name": "Self-test", "unique_id": "woofalytics_self_test",
+            "sensor/sound_sentry/self_test/config": {
+                "name": "Self-test", "unique_id": "sound_sentry_self_test",
                 "state_topic": f"{self.BASE}/self_test", "entity_category": "diagnostic",
                 "json_attributes_topic": f"{self.BASE}/self_test/attributes",
                 "icon": "mdi:test-tube"},
-            "sensor/woofalytics/level/config": {
-                "name": "Input level", "unique_id": "woofalytics_level",
+            "sensor/sound_sentry/level/config": {
+                "name": "Input level", "unique_id": "sound_sentry_level",
                 "state_topic": f"{self.BASE}/level", "unit_of_measurement": "dB",
                 "state_class": "measurement", "icon": "mdi:microphone-settings"},
-            "sensor/woofalytics/second_opinion/config": {
-                "name": "Second opinion", "unique_id": "woofalytics_second_opinion",
+            "sensor/sound_sentry/second_opinion/config": {
+                "name": "Second opinion", "unique_id": "sound_sentry_second_opinion",
                 "state_topic": f"{self.BASE}/second_opinion",
                 "json_attributes_topic": f"{self.BASE}/second_opinion/attributes",
                 "icon": "mdi:scale-balance"},
-            "event/woofalytics/bark/config": {
-                "name": "Bark", "unique_id": "woofalytics_bark_event",
+            "event/sound_sentry/bark/config": {
+                "name": "Bark", "unique_id": "sound_sentry_bark_event",
                 "state_topic": f"{self.BASE}/event", "event_types": ["bark"]},
-            "image/woofalytics/last_bark_picture/config": {
-                "name": "Last bark picture", "unique_id": "woofalytics_last_bark_picture",
+            "image/sound_sentry/last_bark_picture/config": {
+                "name": "Last bark picture", "unique_id": "sound_sentry_last_bark_picture",
                 "image_topic": f"{self.BASE}/picture", "content_type": "image/jpeg",
                 "icon": "mdi:camera"},
         }
+        # The entities and states left on the broker under the App's old name.
+        for topic in OLD_DISCOVERY:
+            self.client.publish(f"homeassistant/{topic}/config", "", retain=True)
+        for topic in OLD_STATES:
+            self.client.publish(f"woofalytics/{topic}", "", retain=True)
         for topic, cfg in entities.items():
             cfg = {k: v for k, v in {**cfg, **avail, "device": dev}.items() if v is not None}
             self.client.publish(f"homeassistant/{topic}", json.dumps(cfg), retain=True)
@@ -313,7 +317,7 @@ def pick_source(mics: dict[str, int], wanted: str) -> str | None:
 
 # -- bark events: what was heard and what was seen, kept together ---------------------------
 
-EVENTS = Path("/media/woofalytics")
+EVENTS = Path("/media/sound_sentry")
 # <event>.wav / <event>.json / <event>_<camera>_<HHMMSS>.jpg|mp4 ; <event> = YYYYmmdd-HHMMSS
 EVENT_RE = re.compile(r"^(\d{8}-\d{6})(?:_([a-z0-9_]+?)_(\d{6}))?\.(wav|json|jpg|mp4)$")
 
@@ -379,6 +383,43 @@ def list_events(folder: Path) -> list[dict]:
             ev["pictures" if kind == "jpg" else "videos"].append(
                 {"camera": m[2], "at": m[3], "file": name})
     return sorted(events.values(), key=lambda e: e["id"], reverse=True)
+
+
+# -- the App's former name -----------------------------------------------------------------
+OLD_EVENTS = Path("/media/woofalytics")
+OLD_DISCOVERY = [
+    "binary_sensor/woofalytics/barking", "sensor/woofalytics/bark_probability",
+    "sensor/woofalytics/direction", "sensor/woofalytics/microphone", "sensor/woofalytics/self_test",
+    "sensor/woofalytics/level", "sensor/woofalytics/second_opinion", "event/woofalytics/bark",
+    "image/woofalytics/last_bark_picture",
+]
+OLD_STATES = ["status", "barking", "probability", "direction", "microphone", "self_test",
+              "self_test/attributes", "level", "second_opinion", "second_opinion/attributes", "picture"]
+
+
+def move_old_events(old: Path, new: Path) -> int:
+    """Bring the event files kept under the App's old name into today's folder.
+
+    Nothing is overwritten, and the old folder goes when it is empty.
+    """
+    try:
+        names = [f.name for f in old.iterdir()]
+    except OSError:
+        return 0
+    moved = 0
+    new.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        if EVENT_RE.match(name) and not (new / name).exists():
+            try:
+                (old / name).replace(new / name)
+                moved += 1
+            except OSError as err:
+                LOG.warning("Could not move %s: %s", name, err)
+    try:
+        old.rmdir()
+    except OSError:
+        pass
+    return moved
 
 
 # The sounds the App knows; every one is also a label an event can be given (plus
@@ -547,7 +588,7 @@ def wait_for_file(path: Path, seconds: float, step: float = 2.0) -> bool:
 class Cameras:
     """A picture (and optionally a recording) from each chosen camera, per bark.
 
-    The picture is fetched by this App and written to /media/woofalytics, so it
+    The picture is fetched by this App and written to /media/sound_sentry, so it
     needs no Home Assistant path configuration; the first one is also published
     as the "Last bark picture" entity. A recording is made by Home Assistant's
     own camera.record into the same folder (its media folder is allowed by default).
@@ -673,7 +714,7 @@ class Cameras:
         try:
             self._call("services/camera/record",
                        {"entity_id": cam, "duration": seconds,
-                        "filename": f"/media/woofalytics/{base}.mp4"},
+                        "filename": f"/media/sound_sentry/{base}.mp4"},
                        timeout=seconds + 60)
         except Exception as err:  # noqa: BLE001
             LOG.warning("No recording from %s: %s", cam, err)
@@ -1116,7 +1157,7 @@ class Page(BaseHTTPRequestHandler):
                 "threshold": self.threshold,
                 "microphone": vals.get("microphone"),
                 "level": vals.get("level"),
-                "version": os.environ.get("WOOF_VERSION"),
+                "version": os.environ.get("SENTRY_VERSION"),
                 "self_test": vals.get("self_test")}).encode())
         elif path.endswith("/api/sounds") or path == "/api/sounds":
             cams = self.cameras
@@ -1249,7 +1290,7 @@ def parse_range(header: str | None, size: int) -> tuple[int, int, bool] | None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     opts = load_options()
-    LOG.info("Starting Woofalytics (threshold %.2f)", float(opts.get("threshold", 0.88)))
+    LOG.info("Starting Sound Sentry (threshold %.2f)", float(opts.get("threshold", 0.88)))
     Page.threshold = detection_settings(opts)["threshold"]
     global SOUNDS  # noqa: PLW0603 - the one list, now with YAMNet's catalog
     catalog: list[str] = []
@@ -1263,6 +1304,9 @@ def main() -> None:
     SOUNDS = Sounds(Path("/data/sounds.json"), catalog)
     LOG.info("Sounds: %s", [f"{s['id']} ({s['source']}{'' if s['enabled'] else ', off'})"
                             for s in SOUNDS.all()])
+    moved = move_old_events(OLD_EVENTS, EVENTS)
+    if moved:
+        LOG.info("Moved %d event file(s) from %s to %s", moved, OLD_EVENTS, EVENTS)
     det = Detector()
     mqtt = Mqtt()
     result = self_test(det, float(opts.get("threshold", 0.88)))

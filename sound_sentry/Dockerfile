@@ -1,4 +1,4 @@
-# Woofalytics as a Home Assistant App. Debian (not Alpine): PyTorch ships manylinux wheels.
+# Sound Sentry as a Home Assistant App. Debian (not Alpine): PyTorch ships manylinux wheels.
 FROM python:3.11-slim-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -18,9 +18,9 @@ RUN pip install --no-cache-dir "ai-edge-litert==2.4.1" "numpy<2"
 
 # The Supervisor passes the App's version to the build; the page shows it.
 ARG BUILD_VERSION=dev
-ENV WOOF_VERSION=$BUILD_VERSION
+ENV SENTRY_VERSION=$BUILD_VERSION
 
 COPY rootfs /
 ENV PYTHONUNBUFFERED=1 MPLBACKEND=Agg
-WORKDIR /opt/woofalytics
-CMD ["python3", "woof.py"]
+WORKDIR /opt/sound_sentry
+CMD ["python3", "sentry.py"]

@@ -1,11 +1,17 @@
-# Woofalytics
+# Sound Sentry
 
-Listens to a microphone and tells Home Assistant when a dog barks. With a
-2-microphone array (such as the Andrea PureAudio USB array) it also reports the
-direction; with an ordinary one-channel microphone barks are detected just the
-same and the direction stays unknown.
-The model and the detection logic are from
-[Woofalytics](https://github.com/mdoulaty/woofalytics) by @mdoulaty (MIT).
+Listens to a microphone and tells Home Assistant what it hears: a dog barking, or any
+sound you add from a general model's 521 (a baby crying, a door bell, breaking glass…) or
+teach it yourself. Every event is kept with its sound clip and with pictures and video
+from the cameras you choose.
+
+With a 2-microphone array (such as the Andrea PureAudio USB array) it also reports the
+direction; with an ordinary one-channel microphone sounds are detected just the same and
+the direction stays unknown.
+
+The bark model and its detection logic are from
+[Woofalytics](https://github.com/mdoulaty/woofalytics) by @mdoulaty (MIT), which this App
+grew out of; until version 0.11 the App itself was called Woofalytics.
 
 ## Setup
 1. Plug the microphone into the machine that runs Home Assistant. Any microphone
@@ -47,11 +53,11 @@ does: the array itself (two microphones in one bar) and the USB sound adapter it
 into. In case that link stops working, the same thing as a drawing, with how the
 direction reads:
 
-![A two-microphone array and its direction scale](https://raw.githubusercontent.com/niruse/woofalytics-addon/main/docs/images/microphone-array.svg)
+![A two-microphone array and its direction scale](https://raw.githubusercontent.com/niruse/sound-sentry/main/docs/images/microphone-array.svg)
 
 The original project's whole README — why it was made, the hardware, how its program
 ran and how the model can be retrained — is kept in this repository, unchanged, in
-[docs/original](https://github.com/niruse/woofalytics-addon/blob/main/docs/original/README.md),
+[docs/original](https://github.com/niruse/sound-sentry/blob/main/docs/original/README.md),
 so the explanations stay available here.
 
 What that means for this App:
@@ -69,7 +75,7 @@ What that means for this App:
   speaker. The model answers to sharp, loud, bark-like sounds — on the test install a
   crying baby was confirmed as a bark once the confirmation was loosened to 2 windows.
 
-## What you get (MQTT, device "Woofalytics")
+## What you get (MQTT, device "Sound Sentry")
 - **Barking** (binary sensor): on for 10 s after a confirmed bark (3 of the last 5
   windows over the threshold, at most 4 events a minute).
 - **Bark probability** (%), **Bark direction** (°, 0–180, needs 2 microphones).
@@ -80,7 +86,7 @@ What that means for this App:
 
 ## Bark events: what was heard next to what was seen
 Every bark is one **event**, named by its time (`20260101-213005`). Everything that
-belongs to it is saved together in the media folder `woofalytics` (Media → My media):
+belongs to it is saved together in the media folder `sound_sentry` (Media → My media):
 
 - `<event>.wav` — the sound, 15 s before the bark and 15 s after (`save_clips`);
 - `<event>_<camera>_<time>.jpg` — a picture from each chosen camera;
@@ -200,7 +206,7 @@ camera pictures.
 
 Detecting the new sounds live, and learning them from your labels, are the next
 versions; this one collects and labels. Retraining is not part of the App yet. The original project's notebook
-(`notebooks/woofalytics-model.ipynb`, see [docs/original](https://github.com/niruse/woofalytics-addon/blob/main/docs/original/README.md))
+(`notebooks/woofalytics-model.ipynb`, see [docs/original](https://github.com/niruse/sound-sentry/blob/main/docs/original/README.md))
 does it on a computer, from clips and a list of where the barks are.
 
 ## Cameras
@@ -220,7 +226,7 @@ not fill the disk.
 
 ## Privacy and security
 - Sound clips, pictures and videos are saved in Home Assistant's media folder
-  (`/media/woofalytics`), which is served only to a logged-in user. Nothing is written to
+  (`/media/sound_sentry`), which is served only to a logged-in user. Nothing is written to
   `config/www` (the folder Home Assistant serves at `/local/` without a login).
 - The App's page is reachable only through Home Assistant (ingress): it has no port on
   your network and refuses every caller except the ingress gateway.
