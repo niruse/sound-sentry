@@ -31,13 +31,19 @@ From the original project's README, by @mdoulaty
 ([Hardware Setup](https://github.com/mdoulaty/woofalytics#hardware-setup)):
 
 > I deployed this solution on a Raspberry Pi 4 computer equipped with a dual-channel
-> microphone array. […] The microphone array utilised in this setup is manufactured by
-> Andrea Electronics. It is a linear array of two microphones. For additional information
-> about the microphone, please visit the
-> [Andrea Electronics website](https://andreaelectronics.com/array-microphone/).
+> microphone array. The Raspberry Pi is running the 64-bit version of the Raspberry Pi OS.
+> The microphone array utilised in this setup is manufactured by Andrea Electronics. It is
+> a linear array of two microphones. For additional information about the microphone,
+> please visit the [Andrea Electronics website](https://andreaelectronics.com/array-microphone/).
+> A sample photo of the microphone array:
+>
+> ![PureAudio™ USB Array Microphone](https://andreaelectronics.com/wp-content/uploads/2020/09/Andrea-PureAudio-New-USB-Array-Microphone-1024x424-1.jpg)
 >
 > The reason for using this microphone array is that it doesn't require any driver
 > installation on the Raspberry Pi 4 (I used 64-bit version of the Raspberry Pi OS).
+
+The photo is the manufacturer's, shown the way the original README shows it: the array
+itself (two microphones in one bar) and the USB sound adapter it plugs into.
 
 What that means for this App:
 

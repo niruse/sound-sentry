@@ -15,6 +15,8 @@ bark's direction. Any microphone Home Assistant sees works for detection. The or
 author's own explanation, and what it means here, is in
 [the App's docs](woofalytics/DOCS.md#the-microphone).
 
+![Andrea PureAudio USB array microphone](https://andreaelectronics.com/wp-content/uploads/2020/09/Andrea-PureAudio-New-USB-Array-Microphone-1024x424-1.jpg)
+
 ## Install
 1. Settings → Apps → App store → ⋮ → Repositories → add
    `https://github.com/niruse/woofalytics-addon`.
