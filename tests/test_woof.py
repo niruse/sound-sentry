@@ -12,8 +12,13 @@ import types
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-for m in ("numpy", "torch", "torchaudio", "torchaudio.transforms"):
+# torch is not needed for what is tested here; numpy is, where it is installed
+for m in ("torch", "torchaudio", "torchaudio.transforms"):
     sys.modules.setdefault(m, types.ModuleType(m))
+try:
+    import numpy  # noqa: F401
+except ImportError:
+    sys.exit("these tests need numpy: pip install numpy")
 sys.path.insert(0, sys.argv[1])
 os.environ["SUPERVISOR_TOKEN"] = "test-token"
 import woof  # noqa: E402
@@ -31,6 +36,70 @@ assert woof.pick_source(m, "generic").endswith("mono-fallback")
 assert woof.pick_source(m, "nothing").startswith("alsa_input.usb-Andrea")
 assert woof.pick_source({}, "x") is None and woof.parse_sources("") == {}
 print("microphones ok")
+
+# -- how loud the microphone is
+PACTL = """Source #0
+\tState: SUSPENDED
+\tName: alsa_output.x.monitor
+\tMute: no
+\tVolume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB
+Source #1
+\tState: RUNNING
+\tName: alsa_input.usb-Example_Mic-00.analog-stereo
+\tMute: no
+\tVolume: front-left: 19661 /  30% / -31.37 dB,   front-right: 19661 /  30% / -31.37 dB
+Source #2
+\tName: alsa_input.usb-Other-00.mono
+\tMute: yes
+\tVolume: mono: 65536 / 100% / 0.00 dB
+"""
+assert woof.parse_volume(PACTL, "alsa_input.usb-Example_Mic-00.analog-stereo") == "30%"
+assert woof.parse_volume(PACTL, "alsa_input.usb-Other-00.mono") == "muted"
+assert woof.parse_volume(PACTL, "alsa_output.x.monitor") == "100%"
+assert woof.parse_volume(PACTL, "no.such.source") is None and woof.parse_volume("", "x") is None
+assert woof.suggested_gain(-36) == 30 and woof.suggested_gain(-3) == 0 and woof.suggested_gain(-80) == 40
+print("volume ok")
+
+# -- the second opinion (YAMNet)
+import numpy as np  # noqa: E402  (the real one: this part needs it)
+import second_opinion as so  # noqa: E402
+
+assert so.verdict(0.41, 0.01, "Bow-wow") == "bark" and so.verdict(0.02, 0.30, "Speech") == "baby_cry"
+assert so.verdict(0.01, 0.02, "Speech") == "Speech" and so.verdict(0.0, 0.0, None) == "unclear"
+assert so.verdict(0.05, 0.05, None) == "bark"
+assert len(so.windows(np.zeros(100))) == 1 and so.windows(np.zeros(100))[0].size == so.WINDOW
+three = so.windows(np.ones(48000))
+assert all(w.size == so.WINDOW for w in three) and len(three) == 6, len(three)
+assert so.level_db(np.array([0.5, -1.0])) == 0.0 and so.level_db(np.array([0.0158])) == -36.0
+assert so.level_db(np.array([])) == -120.0
+names = ["Speech", "Dog", "Bark", "Baby cry, infant cry", "Silence", "Music", "Animal"]
+got = so.summarise(np.array([0.10, 0.41, 0.33, 0.01, 0.90, 0.20, 0.50]), names)
+assert got["dog"] == 0.41 and got["baby_cry"] == 0.01 and got["verdict"] == "bark", got
+assert [t[0] for t in got["top"]] == ["Dog", "Bark", "Music"], got       # Silence and Animal say nothing
+got = so.summarise(np.array([0.60, 0.0, 0.0, 0.0, 0.2, 0.1, 0.0]), names)
+assert got["verdict"] == "Speech", got
+missing = so.Judge(pathlib.Path("no-such-model.tflite"))
+assert missing.available is False and missing.why and missing.judge(np.zeros(16000)) is None
+model = pathlib.Path(sys.argv[1]) / "models" / "yamnet.tflite"
+judge = so.Judge(model)
+if judge.available:
+    import wave as wave_mod
+    with wave_mod.open(str(pathlib.Path(sys.argv[1]) / "selftest" / "dev.wav")) as wf:
+        raw = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+        sound = raw.reshape(-1, wf.getnchannels()).mean(axis=1) / 32768.0
+    # 44.1 kHz -> 16 kHz, roughly (the App itself uses torchaudio's resampler)
+    smooth = np.convolve(sound, np.ones(3) / 3, mode="same")
+    at = np.arange(0, int(len(smooth) * 16000 / 44100)) * 44100 / 16000
+    sound = np.interp(at, np.arange(len(smooth)), smooth).astype(np.float32)
+    loud = judge.judge(sound[:3 * 16000])                     # the sample starts with barks
+    assert loud["verdict"] == "bark" and loud["dog"] >= 0.2 and loud["ms"] > 0, loud
+    quiet = judge.judge(sound[:3 * 16000] * 0.015)            # the same, 36 dB quieter
+    assert quiet["verdict"] == "bark" and quiet["level_db"] < -30, quiet   # judged on its own level
+    silent = judge.judge(np.zeros(3 * 16000, dtype=np.float32))
+    assert silent["dog"] < 0.05 and silent["baby_cry"] < 0.05, silent
+    print("second opinion ok (real YAMNet):", loud["top"][0], f"{loud['ms']} ms")
+else:
+    print("second opinion: no LiteRT here, only the arithmetic was checked -", judge.why)
 
 # -- detection settings
 d = woof.detection_settings({})

@@ -80,8 +80,10 @@
       document.getElementById('prob').textContent = pct + '%';
       document.getElementById('fill').style.width = pct + '%';
       if (d.threshold) document.getElementById('mark').style.left = Math.round(d.threshold * 100) + '%';
+      const level = d.level == null || d.level === '' ? '' : ' · input level ' + d.level + ' dB' +
+        (Number(d.level) < -30 ? ' (very quiet)' : '');
       document.getElementById('mic').textContent =
-        'Microphone: ' + (d.microphone || '?') + (d.self_test ? ' · self-test: ' + d.self_test : '');
+        'Microphone: ' + (d.microphone || '?') + level + (d.self_test ? ' · self-test: ' + d.self_test : '');
     } catch (e) { /* the App is restarting */ }
   }
 
@@ -147,6 +149,15 @@
       if (ev.direction != null) head.append(el('span', 'pill', 'direction ' + ev.direction + '°'));
       if (ev.barks > 1) head.append(el('span', 'pill', ev.barks + ' barks'));
       card.append(head);
+      const so = ev.second_opinion;
+      if (so) {
+        const names = {bark: 'a dog', baby_cry: 'a baby crying'};
+        const heard = names[so.verdict] || so.verdict;
+        const tops = (so.top || []).map(t => t[0] + ' ' + Math.round(t[1] * 100) + '%').join(', ');
+        card.append(el('div', 'muted', 'Second opinion (YAMNet): ' + heard + ' — dog ' +
+          Math.round(so.dog * 100) + '%, baby cry ' + Math.round(so.baby_cry * 100) + '%' +
+          (tops ? '; heard: ' + tops : '') + (so.level_db != null ? '; level ' + so.level_db + ' dB' : '')));
+      }
       if (ev.audio) {
         const a = el('audio');
         a.controls = true; a.preload = 'none'; a.src = 'media/' + ev.audio;

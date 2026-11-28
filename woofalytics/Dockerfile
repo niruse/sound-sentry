@@ -13,6 +13,9 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
 # A static ffmpeg (no system packages): puts the microphone's sound into the videos.
 RUN pip install --no-cache-dir "imageio-ffmpeg>=0.5,<0.7"
 
+# LiteRT (TensorFlow Lite) runs YAMNet for the "second opinion". numpy stays below 2 for torch.
+RUN pip install --no-cache-dir "ai-edge-litert==2.4.1" "numpy<2"
+
 COPY rootfs /
 ENV PYTHONUNBUFFERED=1 MPLBACKEND=Agg
 WORKDIR /opt/woofalytics

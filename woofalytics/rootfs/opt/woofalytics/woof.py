@@ -43,6 +43,7 @@ import torchaudio
 import torchaudio.transforms as T
 
 from event_filter import EventFilter
+from second_opinion import Judge, level_db
 
 HERE = Path(__file__).resolve().parent
 LOG = logging.getLogger("woofalytics")
@@ -59,6 +60,7 @@ def load_options() -> dict:
             "clip_seconds_before": 15, "clip_seconds_after": 15, "keep_events": 100,
             "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30,
             "video_with_sound": True,
+            "microphone_volume": 100, "gain_db": 0, "second_opinion": True,
             "confirm_hits": 3, "confirm_windows": 5, "barking_seconds": 10,
             "min_seconds_between_events": 1, "max_events_per_minute": 4}
     try:
@@ -218,6 +220,15 @@ class Mqtt:
                 "state_topic": f"{self.BASE}/self_test", "entity_category": "diagnostic",
                 "json_attributes_topic": f"{self.BASE}/self_test/attributes",
                 "icon": "mdi:test-tube"},
+            "sensor/woofalytics/level/config": {
+                "name": "Input level", "unique_id": "woofalytics_level",
+                "state_topic": f"{self.BASE}/level", "unit_of_measurement": "dB",
+                "state_class": "measurement", "icon": "mdi:microphone-settings"},
+            "sensor/woofalytics/second_opinion/config": {
+                "name": "Second opinion", "unique_id": "woofalytics_second_opinion",
+                "state_topic": f"{self.BASE}/second_opinion",
+                "json_attributes_topic": f"{self.BASE}/second_opinion/attributes",
+                "icon": "mdi:scale-balance"},
             "event/woofalytics/bark/config": {
                 "name": "Bark", "unique_id": "woofalytics_bark_event",
                 "state_topic": f"{self.BASE}/event", "event_types": ["bark"]},
@@ -344,7 +355,7 @@ def list_events(folder: Path) -> list[dict]:
         ev = events.setdefault(m[1], {"id": m[1], "audio": None, "pictures": [], "videos": [],
                                       "barks": None, "probability": None, "direction": None,
                                       "audio_bark_at": None, "sound_in_video": None,
-                                      "label": None})
+                                      "label": None, "second_opinion": None})
         kind = m[4]
         if kind == "wav" and not m[2]:
             ev["audio"] = name
@@ -352,7 +363,7 @@ def list_events(folder: Path) -> list[dict]:
             try:
                 meta = json.loads((folder / name).read_text())
                 for key in ("barks", "probability", "direction", "audio_bark_at", "sound_in_video",
-                            "label"):
+                            "label", "second_opinion"):
                     ev[key] = meta.get(key)
             except (OSError, ValueError):
                 pass
@@ -649,6 +660,51 @@ class Cameras:
                 pass
 
 
+# -- how loud the microphone is ---------------------------------------------------------
+
+def parse_volume(pactl_out: str, source: str) -> str | None:
+    """The volume of one source in `pactl list sources`, e.g. "100%" ("muted" when it is)."""
+    block = None
+    for chunk in pactl_out.split("Source #"):
+        if any(line.strip() == f"Name: {source}" for line in chunk.splitlines()):
+            block = chunk
+            break
+    if block is None:
+        return None
+    volume = muted = None
+    for line in block.splitlines():
+        line = line.strip()
+        if line.startswith("Mute:"):
+            muted = line.split(":", 1)[1].strip() == "yes"
+        elif line.startswith("Volume:") and volume is None:
+            found = re.search(r"(\d+)%", line)
+            volume = f"{found[1]}%" if found else None
+    return "muted" if muted else volume
+
+
+def source_volume(source: str) -> str | None:
+    try:
+        out = subprocess.run(["pactl", "list", "sources"], capture_output=True, text=True,
+                             timeout=10).stdout
+    except Exception:  # noqa: BLE001
+        return None
+    return parse_volume(out, source)
+
+
+def set_source_volume(source: str, percent: int) -> None:
+    for command in (["pactl", "set-source-mute", source, "0"],
+                    ["pactl", "set-source-volume", source, f"{percent}%"]):
+        try:
+            subprocess.run(command, capture_output=True, timeout=10)
+        except Exception as err:  # noqa: BLE001
+            LOG.warning("Could not run %s: %s", " ".join(command), err)
+
+
+def suggested_gain(loudest_db: float) -> int:
+    """Software gain that would bring the loudest moment heard to about -6 dB."""
+    return max(0, min(40, int(round(-6 - loudest_db))))
+
+
 def real_sources() -> dict[str, int]:
     """Microphones the Supervisor's audio service really has, with their channels.
 
@@ -721,6 +777,39 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
     last_prob_pub = 0.0
     last_bark_ref = [0.0]
     wanted = str(opts.get("device") or "")
+    volume = int(opts.get("microphone_volume", 100) or 0)
+    gain = 10 ** (float(opts.get("gain_db", 0) or 0) / 20)
+    judge = None
+    if opts.get("second_opinion", True):
+        judge = Judge(HERE / "models" / "yamnet.tflite")
+        if judge.available:
+            LOG.info("Second opinion: YAMNet is ready (%d kinds of sound)", len(judge.labels))
+        else:
+            LOG.warning("Second opinion is not available: %s", judge.why)
+    judged: list[str] = []                  # events already given to the judge
+
+    def second_opinion(event: str, sound: bytes) -> None:
+        """Ask YAMNet what the seconds around the bark were; write it into the event."""
+        try:
+            stereo = np.frombuffer(sound, dtype=np.int16).reshape((-1, CHANNELS))
+            mono = torch.from_numpy(stereo.astype(np.float32).mean(axis=1) / 32768.0)
+            result = judge.judge(det.resample(mono).numpy())
+            if not result:
+                return
+            path = clips / f"{event}.json"
+            try:
+                meta = json.loads(path.read_text())
+            except (OSError, ValueError):
+                meta = {}
+            meta["second_opinion"] = result
+            path.write_text(json.dumps(meta))
+            mqtt.publish("second_opinion", str(result["verdict"]))
+            mqtt.publish("second_opinion/attributes", {**result, "event": event})
+            LOG.info("Second opinion on %s: %s (dog %.2f, baby cry %.2f, top %s) in %.0f ms",
+                     event, result["verdict"], result["dog"], result["baby_cry"],
+                     result["top"][:2], result["ms"])
+        except Exception as err:  # noqa: BLE001 - an opinion must never stop the listener
+            LOG.warning("Second opinion on %s failed: %s", event, err)
     while True:
         mics = real_sources()
         source = pick_source(mics, wanted)
@@ -736,6 +825,12 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
             time.sleep(30)
             continue
         os.environ["PULSE_SOURCE"] = source      # record THAT mic, not the default
+        was = source_volume(source)
+        if volume > 0:
+            set_source_volume(source, volume)
+        LOG.info("Microphone volume: %s%s%s", was or "unknown",
+                 f", set to {volume}%" if volume > 0 else " (left as it is)",
+                 f", software gain {float(opts.get('gain_db', 0) or 0):.0f} dB" if gain != 1 else "")
         pa = pyaudio.PyAudio()
         idx, name = find_device(pa, wanted)
         if idx is None:
@@ -766,9 +861,23 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
         block: list[bytes] = []
         saving_until = None
         clip_event = None        # the event whose sound clip is being collected
+        judge_wait: list[list] = []          # [event, chunks still to wait]
+        loudest = 0                          # the loudest sample since the level was last sent
+        loudest_ever, listening_since, quiet_warned = 0, time.time(), False
         try:
             while True:
                 data = stream.read(CHUNK, exception_on_overflow=False)
+                samples = np.frombuffer(data, dtype=np.int16)
+                if gain != 1:
+                    samples = np.clip(samples.astype(np.float32) * gain, -32768, 32767).astype(np.int16)
+                    data = samples.tobytes()
+                loudest = max(loudest, int(np.abs(samples.astype(np.int32)).max()) if samples.size else 0)
+                for waiting in judge_wait[:]:
+                    waiting[1] -= 1
+                    if waiting[1] <= 0:
+                        judge_wait.remove(waiting)
+                        threading.Thread(target=second_opinion, daemon=True,
+                                         args=(waiting[0], b"".join(history[-300:]))).start()
                 if time.time() - checked > 60:          # unplugged? pulse would go on
                     checked = time.time()                # feeding silence, not an error
                     if source not in real_sources():
@@ -792,6 +901,19 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                         peak = max(STATE.probs) if STATE.probs else 0.0
                     mqtt.publish("probability", f"{peak * 100:.0f}")
                     last_prob_pub = now
+                    level = level_db(np.array([loudest / 32768.0]))
+                    STATE.set("level", f"{level:.0f}")
+                    mqtt.publish("level", f"{level:.0f}")
+                    loudest_ever, loudest = max(loudest_ever, loudest), 0
+                    if not quiet_warned and now - listening_since > 180:
+                        quiet_warned = True
+                        heard = level_db(np.array([loudest_ever / 32768.0]))
+                        if heard < -30:
+                            LOG.warning(
+                                "The microphone is very quiet: the loudest moment in 3 minutes was "
+                                "%.0f dB (0 dB is full scale; the model was trained near 0). Barks "
+                                "this quiet are judged badly. Raise microphone_volume, or set "
+                                "gain_db to about %d", heard, suggested_gain(heard))
                 recent = (recent + [1 if p >= threshold else 0])[-cfg["confirm_windows"]:]
                 if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None
@@ -801,6 +923,10 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict) -> None:
                     event = clip_event or event_stamp()
                     note_event(clips, event, p, doa, round(len(history) / 100, 1))
                     cameras.on_bark(event)
+                    if judge is not None and judge.available and event not in judged:
+                        judged.append(event)
+                        del judged[:-50]
+                        judge_wait.append([event, 100])      # a second on, so the bark is in it
                     mqtt.publish("barking", "ON")
                     STATE.set("barking", "ON")
                     mqtt.publish("event", {"event_type": "bark", "probability": round(p, 2),
@@ -882,6 +1008,7 @@ class Page(BaseHTTPRequestHandler):
                 "bark_probability": max(probs[-16:]) if probs else 0,
                 "threshold": self.threshold,
                 "microphone": vals.get("microphone"),
+                "level": vals.get("level"),
                 "self_test": vals.get("self_test")}).encode())
         elif path.endswith("/api/events") or path == "/api/events":
             self._send(200, "application/json", json.dumps(list_events(EVENTS)).encode())
@@ -892,6 +1019,13 @@ class Page(BaseHTTPRequestHandler):
 
     def do_POST(self):
         """api/label: {"id": "<event>", "label": "bark" | "baby_cry" | "not_bark" | null}."""
+        # The body is taken before any answer: a reply sent while the caller is still
+        # writing reaches it as a broken connection instead of the status.
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        raw = self.rfile.read(min(length, 2000)) if length > 0 else b""
         if self.allowed is not None and self.client_address[0] not in self.allowed:
             self._send(403, "text/plain", b"only through Home Assistant")
             return
@@ -900,10 +1034,9 @@ class Page(BaseHTTPRequestHandler):
             self._send(404, "text/plain", b"not found")
             return
         try:
-            length = int(self.headers.get("Content-Length") or 0)
             if not 0 < length <= 2000:
                 raise ValueError("length")
-            body = json.loads(self.rfile.read(length))
+            body = json.loads(raw)
             event, label = body["id"], body.get("label")
         except (ValueError, KeyError, TypeError):
             self._send(400, "application/json", b'{"ok": false, "error": "bad request"}')

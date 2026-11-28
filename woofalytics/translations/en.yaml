@@ -4,6 +4,21 @@ configuration:
     description: >-
       Part of the microphone's name, as the log shows it. Leave empty to use the
       first microphone found.
+  microphone_volume:
+    name: Microphone volume (%)
+    description: >-
+      The microphone's input volume is set to this at start, and it is unmuted.
+      0 leaves it as it is. Watch "Input level": a bark should reach about -10 dB.
+  gain_db:
+    name: Extra gain (dB)
+    description: >-
+      Amplifies the sound in software, for a microphone that stays quiet even at full
+      volume. 20 dB is ten times louder. It raises the noise as well.
+  second_opinion:
+    name: Second opinion
+    description: >-
+      After each event, ask a general sound model (YAMNet) what it heard - a dog, a
+      baby crying, speech... It is shown with the event and decides nothing.
   threshold:
     name: Threshold
     description: >-

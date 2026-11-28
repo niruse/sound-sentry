@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+- **Input level**: a new sensor shows how loud the microphone is, and the log warns when
+  it is too quiet for the model (it was trained on sound near full scale; a microphone
+  35 dB below that was being judged on noise). `microphone_volume` sets the input volume
+  at start (default 100 %) and `gain_db` amplifies in software.
+- **Second opinion** (an experiment, decides nothing): after each event a general sound
+  model, YAMNet, says what it heard - a dog, a baby crying, speech, music... It is shown
+  with the event and as a sensor. `second_opinion: false` turns it off.
+
 ## 0.7.1
 - A third label, **Baby crying**, beside **Bark** and **Something else** (was "Not a
   bark"): the sound the model most often takes for a bark gets its own answer, so the

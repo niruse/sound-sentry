@@ -139,6 +139,33 @@ its author's own recordings, so other dogs, rooms and microphones often need a
 lower threshold: watch **Bark probability** during a few real barks, then choose.
 The log prints the values in use at start (`Detection: {...}`).
 
+## How loud the microphone is
+The model was trained on recordings in which a bark nearly fills the scale (0 dB). If
+your microphone is much quieter, the model is judging faint noise, and its answers mean
+little — on the test install the input peaked at -36 dB and speech, laughter and a
+crying baby were all "barks".
+
+- **Input level** (sensor, and on the App's page) is the loudest moment of the last two
+  seconds, in dB below full scale. A bark near the microphone should reach about -10 dB;
+  a quiet room sits around -50.
+- `microphone_volume` (default 100) sets the microphone's input volume at start and
+  unmutes it; the log says what it was before. 0 leaves it alone.
+- `gain_db` amplifies in software when the microphone is still quiet at full volume. The
+  log suggests a value after three quiet minutes. 20 dB is ten times louder; noise rises
+  with it, so prefer the volume first.
+
+## A second opinion
+After each event the three seconds around it are also given to **YAMNet**, a general
+sound model from Google trained on AudioSet (521 kinds of sound). Its answer is shown
+with the event — for example "a dog — dog 41 %, baby cry 1 %; heard: Bow-wow 33 %" — and
+as the **Second opinion** sensor, with the scores as attributes.
+
+It is an experiment and decides nothing: an event is still an event when YAMNet
+disagrees. Compare its answers with your own labels for a while before trusting either.
+On the original project's sample it never took silence for a dog, but it also missed
+about half of the barks, so it is better at "this was not a dog" than at finding them.
+It runs once per event and takes a few milliseconds. `second_opinion: false` turns it off.
+
 ## Teaching it your sounds
 The bundled model was trained on a handful of recordings of its author's dog. In another
 home it can take other sharp sounds for a bark — a crying baby, for one. What fixes that
@@ -185,6 +212,8 @@ not fill the disk.
 ## Options
 - `device`: part of the microphone's name to use. Empty (default): the first
   microphone found.
+- `microphone_volume`, `gain_db`: see "How loud the microphone is".
+- `second_opinion`: see "A second opinion".
 - `threshold`, `confirm_hits`, `confirm_windows`, `barking_seconds`,
   `min_seconds_between_events`, `max_events_per_minute`: the detection logic, see
   "How a bark is decided".
