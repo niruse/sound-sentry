@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.0
+- **Choosing a sound works in all three languages.** The list (on the Sounds tab and in
+  "Another sound…") is searched by the English, Hebrew and Russian names at once, whatever
+  language the page is in.
+- **A sound of your own can have a name in each language.** The name you type becomes its
+  name in the page's language; the Sounds tab has a box for each of the three. The page
+  shows the one that fits its language.
+
 ## 0.16.1
 - Fixed: inside Home Assistant the waves of the clips were not drawn.
 

@@ -168,7 +168,7 @@
       stCollecting:(p, n, need) => `To learn it: label at least ${need} clips as this sound and ${need} as anything else. So far ${p} and ${n}.`,
       stReady:(a, p, n) => `Learned from ${p} clips of it and ${n} of other things; right ${a}% of the time in its own check. It is listened for when switched on.`,
       stWeak:(a) => `Learned, but right only ${a}% of the time in its own check, so it is not listened for yet. Label more clips.`,
-      otherSound:'Another sound…',
+      otherSound:'Another sound…', nameIn:'Its name in each language:',
       waveTip:'The clip\'s wave. The orange line is the moment it reacted to. Tap to play from there.',
       levelsTitle:'Input level, last 5 minutes',
       levelsNote:'0 dB is the loudest the microphone can record; a quiet room is around -50. A sound has to stand out from the room to be judged.',
@@ -208,7 +208,7 @@
       stCollecting:(p, n, need) => `כדי ללמוד אותו: תייג לפחות ${need} קליפים כקול הזה ו-${need} כמשהו אחר. עד עכשיו ${p} ו-${n}.`,
       stReady:(a, p, n) => `נלמד מ-${p} קליפים שלו ו-${n} של דברים אחרים; צודק ב-${a}% מהמקרים בבדיקה העצמית. כשהוא פעיל, מאזינים לו.`,
       stWeak:(a) => `נלמד, אבל צודק רק ב-${a}% מהמקרים בבדיקה העצמית, ולכן עוד לא מאזינים לו. תייג עוד קליפים.`,
-      otherSound:'קול אחר…',
+      otherSound:'קול אחר…', nameIn:'השם שלו בכל שפה:',
       waveTip:'גל הקול של הקליפ. הקו הכתום הוא הרגע שזוהה. הקש כדי לנגן משם.',
       levelsTitle:'עוצמת קלט, 5 הדקות האחרונות',
       levelsNote:'0 dB הוא הכי חזק שהמיקרופון יכול להקליט; חדר שקט נמצא סביב 50-. קול צריך לבלוט מעל רעש החדר כדי להיבדק.',
@@ -248,7 +248,7 @@
       stCollecting:(p, n, need) => `Чтобы изучить: пометьте не меньше ${need} записей этим звуком и ${need} — чем-то другим. Пока ${p} и ${n}.`,
       stReady:(a, p, n) => `Изучен по ${p} записям этого звука и ${n} других; верен в ${a}% случаев при самопроверке. Если включён — распознаётся.`,
       stWeak:(a) => `Изучен, но верен только в ${a}% случаев при самопроверке, поэтому пока не распознаётся. Пометьте больше записей.`,
-      otherSound:'Другой звук…',
+      otherSound:'Другой звук…', nameIn:'Название на каждом языке:',
       waveTip:'Волна записи. Оранжевая линия — момент срабатывания. Нажмите, чтобы воспроизвести с этого места.',
       levelsTitle:'Уровень входа, последние 5 минут',
       levelsNote:'0 дБ — самый громкий звук, который может записать микрофон; тихая комната — около -50. Звук должен выделяться на фоне комнаты, чтобы его оценили.',
@@ -298,7 +298,12 @@
   // the built-in sounds have a name in each language; the others carry the name they were given
   let names = {};                           // the catalog's names in other languages, in its order
   const catName = c => { const i = catalog.indexOf(c); return (i >= 0 && names[lang] && names[lang][i]) || c; };
-  const soundName = s => T[lang]['snd_' + s.id] || T.en['snd_' + s.id] || catName(s.name);
+  const LANGS = ['en', 'he', 'ru'];
+  // a catalog sound's name in every language (English is the catalog itself)
+  const catNames = c => { const i = catalog.indexOf(c); return [c, ...LANGS.map(l => i >= 0 && names[l] && names[l][i]).filter(Boolean)]; };
+  // a sound's name here: a built-in one's, the one you gave it for this language, or its own
+  const soundName = s => T[lang]['snd_' + s.id] || (s.names && s.names[lang]) || T.en['snd_' + s.id] || catName(s.name);
+  const soundNames = s => [s.name, ...Object.values(s.names || {}), ...LANGS.map(l => T[l]['snd_' + s.id]).filter(Boolean)];
   const labelName = id => id === 'other' ? t('other') : (sounds.find(s => s.id === id) ? soundName(sounds.find(s => s.id === id)) : id);
 
   function facts(target, pairs) {
@@ -633,6 +638,19 @@
         row.append(rm);
       }
       if (s.source === 'trained') {
+        // its name in each of the page's languages (an empty one shows the first name given)
+        const naming = el('div', 'cams');
+        naming.append(el('span', 'muted', t('nameIn')));
+        for (const l of LANGS) {
+          const lab = el('label', 'muted', {en: 'English', he: 'עברית', ru: 'Русский'}[l] + ' ');
+          const box3 = el('input'); box3.type = 'text'; box3.maxLength = 60; box3.dir = l === 'he' ? 'rtl' : 'ltr';
+          box3.value = (s.names || {})[l] || ''; box3.placeholder = s.name; box3.style.width = '150px';
+          box3.addEventListener('change', () => changeSounds({action: 'update', id: s.id,
+            names: {...(s.names || {}), [l]: box3.value.trim()}}));
+          lab.append(box3);
+          naming.append(lab);
+        }
+        row.append(naming);
         // a sound of your own: how its learning stands, and a button to learn now
         const st = training[s.id] || {};
         const pct = v => Math.round((v || 0) * 100);
@@ -666,7 +684,7 @@
   const errText = e => !e ? '' : (ERRORS[e] ? t(ERRORS[e]) : e);
   function fillSuggest(box, typed, pick, hide) {
     const q = typed.toLowerCase();
-    const both = c => [c.toLowerCase(), catName(c).toLowerCase()];
+    const both = c => catNames(c).map(n => n.toLowerCase());
     const starts = c => both(c).some(n => n.startsWith(q)) ? 0 : 1;
     const found = catalog.filter(c => !hide.has(c) && both(c).some(n => n.includes(q)))
       .sort((a, b) => starts(a) - starts(b)).slice(0, 60);
@@ -690,12 +708,13 @@
   // Labelling an event with a sound that is not in the list yet: it is added (switched
   // off, so nothing new is listened for) and the event gets its label.
   async function labelWith(ev, name, fromCatalog, note) {
-    const same = x => fromCatalog ? (x.classes || []).includes(name) : x.name.toLowerCase() === name.toLowerCase();
+    const same = x => fromCatalog ? (x.classes || []).includes(name)
+      : soundNames(x).some(n => n.toLowerCase() === name.toLowerCase());
     let sound = sounds.find(same);
     try {
       if (!sound) {
         const body = {action: 'add', name, enabled: false};
-        if (fromCatalog) body.classes = [name];
+        if (fromCatalog) body.classes = [name]; else body.names = {[lang]: name};
         const j = await post('api/sounds', body);
         if (!j.ok) { note.textContent = errText(j.error); return; }
         sounds = j.sounds; labels = j.labels; sound = j.sound;
@@ -712,7 +731,7 @@
   }
   async function addSound(name, fromCatalog) {
     const body = {action: 'add', name};
-    if (fromCatalog) body.classes = [name];
+    if (fromCatalog) body.classes = [name]; else body.names = {[lang]: name};
     if (await changeSounds(body)) { $('new-name').value = ''; }
     $('suggest').classList.remove('open');
   }

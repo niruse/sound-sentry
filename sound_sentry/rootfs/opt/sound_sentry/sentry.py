@@ -1487,6 +1487,8 @@ class Page(BaseHTTPRequestHandler):
         if action == "add" and isinstance(body.get("name"), str):
             classes = body.get("classes") if isinstance(body.get("classes"), list) else []
             sound, why = SOUNDS.add(body["name"], classes)
+            if sound is not None and isinstance(body.get("names"), dict):
+                sound, why = SOUNDS.update(sound["id"], {"names": body["names"]})
             if sound is not None and body.get("enabled") is False and sound.get("enabled"):
                 # added only to label an event with: not listened for until switched on
                 sound, why = SOUNDS.update(sound["id"], {"enabled": False})

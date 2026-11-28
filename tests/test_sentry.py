@@ -480,6 +480,12 @@ made_he, why_he = named.add("סגירת דלת")
 assert why_he == "" and made_he["name"] == "סגירת דלת" and made_he["source"] == "trained" and made_he["id"] == door
 assert named.add("סגירת דלת")[1] == "a sound with this name already exists"
 assert named.normalise_label(door) == door and door in named.labels()
+# -- a sound's name in each language
+multi, _ = named.update(door, {"names": {"en": " Door closing ", "ru": "", "he": "סגירת דלת", "xx": 5}})
+assert multi["names"] == {"en": "Door closing", "he": "סגירת דלת"} and multi["name"] == "סגירת דלת"
+assert named.get(door)["names"] == multi["names"]
+assert sounds_mod.Sounds(named.path, CATALOG).get(door)["names"] == multi["names"]      # kept in the file
+assert named.get("bark")["names"] == {} and named.update(door, {"names": "nonsense"})[0]["names"] == {}
 print("labels ok")
 
 # -- Range header
@@ -666,6 +672,9 @@ assert post("/api/events", {"id": "20260101-110000", "label": "bark"})[0] == 404
 # sounds: the list, a sound from the catalog, one of your own, and using it as a label
 listed = json.loads(get("/api/sounds")[2])
 assert listed["names"] == {}
+st_n, with_names = post("/api/sounds", {"action": "add", "name": "Gate squeak", "names": {"he": "חריקת שער"}})
+assert st_n == 200 and with_names["sound"]["names"] == {"he": "חריקת שער"} and with_names["sound"]["source"] == "trained"
+assert post("/api/sounds", {"action": "remove", "id": "gate_squeak"})[0] == 200
 st_q, quiet_add = post("/api/sounds", {"action": "add", "name": "Glass", "classes": ["Glass"], "enabled": False})
 assert st_q == 200 and quiet_add["sound"]["enabled"] is False and quiet_add["sound"]["source"] == "general"
 assert post("/api/sounds", {"action": "remove", "id": "glass"})[0] == 200
@@ -675,7 +684,7 @@ assert listed["catalog"] == CATALOG
 st, made = post("/api/sounds", {"action": "add", "name": "Doorbell", "classes": ["Doorbell", "Nonsense"]})
 assert st == 200 and made["sound"] == {"id": "doorbell", "name": "Doorbell", "source": "general",
                                        "enabled": True, "classes": ["Doorbell"], "threshold": 0.3,
-                                       "cameras": None, "video": None}, made
+                                       "cameras": None, "video": None, "names": {}}, made
 # cameras per sound: its own list, none, or back to the options'
 st, own = post("/api/sounds", {"action": "update", "id": "doorbell", "video": True,
                                "cameras": ["camera.front_door", "light.x", "camera.Bad Name", 7]})

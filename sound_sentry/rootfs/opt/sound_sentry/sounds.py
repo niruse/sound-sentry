@@ -116,10 +116,15 @@ class Sounds:
             cameras = [c for c in cameras if isinstance(c, str) and CAMERA_RE.match(c)] \
                 if isinstance(cameras, list) else None
         video = item.get("video")
+        # The name in other languages, for the page: {"he": "...", "ru": "..."}. Optional;
+        # a language without one shows the sound's own name.
+        names = item.get("names")
+        names = {str(lang)[:8]: str(text).strip()[:60] for lang, text in names.items()
+                 if isinstance(text, str) and text.strip()} if isinstance(names, dict) else {}
         return {"id": sound_id, "name": str(item.get("name") or sound_id)[:60], "source": source,
                 "enabled": bool(item.get("enabled", False)), "classes": classes,
                 "threshold": threshold, "cameras": cameras,
-                "video": video if isinstance(video, bool) else None}
+                "video": video if isinstance(video, bool) else None, "names": names}
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -146,13 +151,13 @@ class Sounds:
         return dict(sound), ""
 
     def update(self, sound_id: str, changes: dict[str, Any]) -> tuple[dict | None, str]:
-        """Change name, enabled, threshold or the cameras (the id and the source stay)."""
+        """Change name, names, enabled, threshold or the cameras (the id and the source stay)."""
         with self._lock:
             current = next((s for s in self._sounds if s["id"] == sound_id), None)
             if current is None:
                 return None, "no such sound"
             merged = dict(current)
-            for key in ("name", "enabled", "threshold", "cameras", "video"):
+            for key in ("name", "enabled", "threshold", "cameras", "video", "names"):
                 if key in changes:
                     merged[key] = changes[key]
             clean = self._clean(merged)
