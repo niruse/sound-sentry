@@ -114,7 +114,9 @@ its learning stands — how many labelled clips it has, how it did in its own ch
 
 ### Status
 The microphone in use and its level, how long the bark model works on each piece of
-sound, the self-test, the version and how many events are kept.
+sound, the self-test, the version and how many events are kept. Below it, **Microphones**:
+the connected microphones, to tick the ones to listen to and give each a name, volume, gain
+and cameras of its own. With none ticked, all of them are listened to.
 
 ![The Status tab](examples/images/page-status.png)
 

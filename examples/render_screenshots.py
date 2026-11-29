@@ -74,7 +74,7 @@ EVENTS = [
      "second_opinion": {"verdict": "Beep, bleep", "dog": 0.0, "baby_cry": 0.0, "level_db": -18.0,
                         "top": [["Beep, bleep", 0.44], ["Microwave oven", 0.21], ["Alarm clock", 0.12]]}},
 ]
-LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": "0.20.0",
+LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": "0.21.0",
         "microphone": STATES["sensor.sound_sentry_microphone"][0],
         "self_test": "found 17/17 barks, 0 false alarms",
         "microphones": [{"id": "main", "name": "", "microphone": STATES["sensor.sound_sentry_microphone"][0],
@@ -83,6 +83,12 @@ LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": 
                                     for i in range(150)]}]}
 
 
+MICROPHONES = {
+    "rows": [{"name": "Yard", "device": "alsa_input.usb-Array_Microphone-00.analog-stereo",
+              "volume": 0, "gain_db": 0, "cameras": []}],
+    "found": [{"source": "alsa_input.usb-Array_Microphone-00.analog-stereo", "name": "Array Microphone", "channels": 2},
+              {"source": "alsa_input.usb-Webcam_C920-02.analog-stereo", "name": "Webcam C920", "channels": 2}],
+    "general": {"volume": 60, "gain_db": 0}, "listening": []}
 SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "washing_machine_done", "gate_squeak", "other"],
           "other": "other", "catalog": ["Baby cry, infant cry", "Doorbell", "Glass", "Smoke detector, smoke alarm"],
           "names": {}, "languages": ["en", "he", "ru"],
@@ -267,7 +273,8 @@ def page_html(tab: str = "events", lang: str = "en", help_open: bool = False) ->
     stub = f"""<script>
 const SAMPLE = {{'api/bark': {json.dumps(LIVE)},
   'api/events': {json.dumps(EVENTS)},
-  'api/sounds': {json.dumps(sounds)}}};
+  'api/sounds': {json.dumps(sounds)},
+  'api/microphones': {json.dumps(MICROPHONES)}}};
 const WAVE = {{seconds: 30, peak_db: -9.5, peaks: Array.from({{length: 240}}, (_, i) =>
   Math.min(1, 0.04 + 0.03 * Math.abs(Math.sin(i * 1.7)) + ([118, 122, 127, 131, 140].some(b => Math.abs(i - b) < 2) ? 0.5 + 0.5 * Math.abs(Math.sin(i)) : 0)))}};
 window.fetch = async url => ({{json: async () => url.includes('wave=1') ? WAVE : SAMPLE[url]}});

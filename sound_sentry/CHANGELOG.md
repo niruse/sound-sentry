@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.0
+- **Microphones are chosen on the App's page** (Status tab): a list of the microphones
+  that are connected, to tick, with a name, volume, gain and cameras for each - the
+  cameras picked from Home Assistant's. Saving restarts the App with the new choice.
+  Nothing ticked still means every connected microphone.
+- The `microphones` option is gone (its form could not offer the connected microphones
+  or the cameras). **If you had microphones listed there, tick them on the page.**
+
 ## 0.20.0
 - **One place for microphones.** The separate `device` option is gone: the `microphones`
   list is where a microphone is chosen, with one row or several, and a row needs no name.

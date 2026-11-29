@@ -45,7 +45,8 @@ from detectors import NearMiss, Watch, event_types, listening, sound_discovery, 
 from event_filter import EventFilter
 from second_opinion import HOP, WINDOW
 from training import PER_CLIP, Trainer, loudest, region
-from microphones import Claims, Recorder, Requests, Stamps, gone_topics, mic_discovery, mic_list
+from microphones import (Claims, Recorder, Requests, Stamps, clean_rows, gone_topics, load_rows,
+                         mic_discovery, mic_list, save_rows, short_name)
 from second_opinion import Judge, level_db
 from sounds import OTHER, Sounds
 
@@ -518,6 +519,22 @@ SOUNDS = Sounds(Path("/data/sounds.json"))
 RECORD = Requests()          # the Record button, per microphone
 MICS: list[dict] = []        # the microphones listened to (set in main)
 GONE_MICS: list[str] = []    # discovery topics of microphones no longer listed
+MIC_ROWS = Path("/data/microphone_rows.json")    # the microphones chosen on the page
+MIC_GENERAL = {"volume": 0, "gain_db": 0}        # the options' volume and gain, for the page
+RESTART = None               # restarts the App after the choice changed (set in main)
+
+
+def restart_self() -> None:
+    """Ask the Supervisor to restart this App: a new choice of microphones is read at start."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        return
+    try:
+        req = urllib.request.Request("http://supervisor/addons/self/restart", data=b"", method="POST",
+                                     headers={"Authorization": f"Bearer {token}"})
+        urllib.request.urlopen(req, timeout=60).read()
+    except Exception as err:  # noqa: BLE001
+        LOG.warning("Could not restart the App by itself (%s): restart it to use the new microphones", err)
 CLAIMS = Claims()            # which source each listed microphone has
 STAMPS = Stamps()            # event names two microphones never share
 LAST_BARK = [0.0]            # when the last bark was, whichever microphone heard it
@@ -995,6 +1012,9 @@ def real_sources() -> dict[str, int]:
     return parse_sources(out)
 
 
+MIC_SOURCES = real_sources       # what the page's list of microphones is made from
+
+
 def find_device(pa, wanted: str) -> tuple[int | None, str]:
     inputs = []
     for i in range(pa.get_device_count()):
@@ -1434,6 +1454,11 @@ class Page(BaseHTTPRequestHandler):
                 "languages": LANGUAGES,
                 "version": os.environ.get("SENTRY_VERSION"),
                 "self_test": vals.get("self_test")}).encode())
+        elif path.endswith("/api/microphones"):
+            found = [{"source": name, "name": short_name(name), "channels": ch}
+                     for name, ch in MIC_SOURCES().items()]
+            self._json(200, {"rows": load_rows(MIC_ROWS) or [], "found": found, "general": MIC_GENERAL,
+                             "listening": [{"name": m["name"], "device": m["device"]} for m in MICS]})
         elif path.endswith("/api/sounds") or path == "/api/sounds":
             cams = self.cameras
             self._json(200, {"sounds": SOUNDS.all(), "labels": SOUNDS.labels(), "other": OTHER,
@@ -1470,7 +1495,7 @@ class Page(BaseHTTPRequestHandler):
             self._send(404, "text/plain", b"not found")
 
     def do_POST(self):
-        """api/label, api/sounds and api/record -- all JSON in, JSON out."""
+        """api/label, api/sounds, api/record, api/train, api/microphones -- JSON in, JSON out."""
         # The body is taken before any answer: a reply sent while the caller is still
         # writing reaches it as a broken connection instead of the status.
         try:
@@ -1482,7 +1507,7 @@ class Page(BaseHTTPRequestHandler):
             self._send(403, "text/plain", b"only through Home Assistant")
             return
         path = self.path.split("?")[0].rstrip("/")
-        route = next((r for r in ("label", "sounds", "record", "train")
+        route = next((r for r in ("label", "sounds", "record", "train", "microphones")
                       if path.endswith("/api/" + r)), None)
         if route is None:
             self._send(404, "text/plain", b"not found")
@@ -1511,6 +1536,21 @@ class Page(BaseHTTPRequestHandler):
         elif route == "record":
             RECORD.ask([m["id"] for m in MICS] or ["main"])
             self._json(200, {"ok": True})
+        elif route == "microphones":
+            rows = clean_rows(body.get("rows"))
+            if rows is None:
+                self._json(400, {"ok": False, "error": "bad request"})
+                return
+            try:
+                save_rows(MIC_ROWS, rows)
+            except OSError as err:
+                self._json(500, {"ok": False, "error": str(err)})
+                return
+            LOG.info("Microphones chosen on the page: %s; restarting to use them",
+                     [r["name"] or r["device"] for r in rows] or "all that are found")
+            self._json(200, {"ok": True, "rows": rows, "restarting": RESTART is not None})
+            if RESTART is not None:
+                threading.Timer(1.0, RESTART).start()
         else:
             self._sounds(body)
 
@@ -1813,6 +1853,12 @@ def main() -> None:
     except Exception:  # noqa: BLE001
         pass
     global MICS, GONE_MICS  # noqa: PLW0603 - read by MQTT's announce and the page
+    chosen = load_rows(MIC_ROWS)
+    if chosen is not None:
+        opts["microphones"] = chosen             # the page's choice
+    MIC_GENERAL.update(volume=int(opts.get("microphone_volume") or 0), gain_db=int(opts.get("gain_db") or 0))
+    global RESTART  # noqa: PLW0603
+    RESTART = restart_self
     MICS = mic_list(opts, list(real_sources()))
     remembered = Path("/data/microphones.json")
     try:
@@ -1824,7 +1870,7 @@ def main() -> None:
     except OSError:
         pass
     if MICS[0]["listed"]:
-        LOG.info("Microphones%s: %s", " listed" if opts.get("microphones") else " (all that were found)",
+        LOG.info("Microphones%s: %s", " chosen" if opts.get("microphones") else " (all that were found)",
                  [f"{m['name']} ('{m['device']}')" for m in MICS])
     det = Detector()
     mqtt = Mqtt()

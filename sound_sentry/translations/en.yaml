@@ -1,24 +1,16 @@
 configuration:
-  microphones:
-    name: Microphones
-    description: >-
-      Leave empty to listen to every microphone that is connected. To choose, add one
-      row or several: device is a part of the microphone's name as the log shows it,
-      name is what its events and sensors are called (empty: the device). Optional per
-      microphone: volume and gain_db, when it needs other values than the two options
-      below, and cameras (the cameras for what this microphone hears).
   microphone_volume:
     name: Microphone volume (%), all microphones
     description: >-
       0 (the default) leaves the input volume as it is. Any other value sets it at
-      start and unmutes it. For every microphone, unless its row above has a volume of
-      its own. Raising it raises the noise too: listen to a clip after changing it.
+      start and unmutes it. For every microphone, unless it was given a volume of its
+      own on the App's page (Status tab, Microphones). Raising it raises the noise too: listen to a clip after changing it.
   gain_db:
     name: Extra gain (dB), all microphones
     description: >-
       Amplifies the sound in software, for a microphone that stays quiet even at full
       volume. 20 dB is ten times louder. It raises the noise as well. For every
-      microphone, unless its row above has a gain_db of its own.
+      microphone, unless it was given a gain of its own on the App's page.
   languages:
     name: Page languages
     description: >-

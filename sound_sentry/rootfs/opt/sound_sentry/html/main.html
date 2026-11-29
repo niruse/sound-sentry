@@ -63,6 +63,10 @@
   .sound .name { font-weight:600; flex:1 1 auto; }
   .sound .src { flex-basis:100%; order:5; }
   .sound .cams { order:6; }
+  .mic { padding:10px 0; border-top:1px solid var(--line); }
+  .mic:first-child { border-top:0; }
+  .mic .cams { margin-top:6px; }
+  .mic input[type=text] { width:170px; } .mic input[type=number] { width:84px; }
   .picker { position:relative; flex:1 1 220px; }
   .picker input { width:100%; }
   .suggest { display:none; position:absolute; inset-inline:0; top:100%; z-index:5; margin-top:4px; max-height:300px;
@@ -142,6 +146,16 @@
   <section id="tab-status">
     <details class="help"><summary data-t="helpTitle"></summary><div data-t="helpStatus"></div></details>
     <div class="card"><dl id="status-facts"></dl></div>
+    <div class="card">
+      <h2 data-t="micsTitle"></h2>
+      <div class="muted" data-t="micsIntro" style="margin-bottom:6px"></div>
+      <div id="mics"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary" id="mics-save" type="button" data-t="micSave"></button>
+        <span class="muted" id="mics-note"></span>
+      </div>
+      <div class="err" id="mics-err"></div>
+    </div>
   </section>
 </main>
 <script>
@@ -178,6 +192,7 @@
       helpSounds:'There are three kinds of sound.\n- The dog bark has a model of its own.\n- Sounds from the general model\'s list (521 of them) work as soon as you add them.\n- A sound of your own, by any name, is learned from your labels: at least 8 events labelled as it and 8 as anything else.\n\n"on" means the App listens for the sound and Home Assistant gets a sensor for it. A sound that is off is still a label you can give.\n\nCameras: which cameras take a picture, or a video, when this sound is heard.',
       helpStatus:'Microphone: the device being listened to, and how loud it hears.\n\nBark model, per 80 ms of sound: how long the model works on each piece of sound. A few milliseconds is normal.\n\nSelf-test: at every start the bark model is run on a recording with 17 known barks.\n\nEvents kept: beyond the number set in the options the oldest are removed. Clips you labelled are kept, because the App learns from them.',
       errName:'The name needs at least two letters or digits.', errExists:'A sound with this name already exists.',
+      micsTitle:'Microphones', micsIntro:'Tick the microphones to listen to. With none ticked, every connected microphone is listened to. A ticked one can have a name, a volume and a gain of its own (empty: the ones in the options) and cameras of its own (none ticked: the usual cameras).', micNone:'No microphone is connected.', micAll:'None ticked: listening to every connected microphone.', micName:'Name', micVolume:'Volume %', micGain:'Gain dB', micAsIs:'as it is', micCams:'Its cameras:', micSave:'Save and restart listening', micRestart:'Saved. The App is restarting; listening continues in a few seconds.', micSaved:'Saved.',
       errNoSound:'This sound is no longer in the list.', errChange:'This change is not possible.',
       errLabel:'This event or label is not known any more. Reload the page.', errRequest:'The request was not understood.',
       errBuiltIn:'A built-in sound cannot be removed; it can be switched off.',
@@ -218,6 +233,7 @@
       helpSounds:'יש שלושה סוגי קולות.\n- לנביחת כלב יש מודל משלה.\n- קולות מרשימת המודל הכללי (521 קולות) עובדים מיד כשמוסיפים אותם.\n- קול משלך, בכל שם, נלמד מהתיוגים שלך: לפחות 8 אירועים שתויגו כקול הזה ו-8 שתויגו כמשהו אחר.\n\n"פעיל" אומר שהתוסף מאזין לקול ושב-Home Assistant יש לו חיישן. קול כבוי עדיין משמש כתיוג.\n\nמצלמות: אילו מצלמות מצלמות תמונה או סרטון כשהקול הזה נשמע.',
       helpStatus:'מיקרופון: ההתקן שמאזינים לו, וכמה חזק הוא שומע.\n\nמודל הנביחה, לכל 80 אלפיות שנייה: כמה זמן המודל עובד על כל פיסת קול. כמה אלפיות שנייה זה תקין.\n\nבדיקה עצמית: בכל הפעלה מריצים את מודל הנביחות על הקלטה עם 17 נביחות ידועות.\n\nאירועים שמורים: מעבר למספר שנקבע בהגדרות, הישנים נמחקים. קליפים שתייגת נשמרים, כי התוסף לומד מהם.',
       errName:'השם צריך לפחות שתי אותיות או ספרות.', errExists:'כבר יש קול בשם הזה.',
+      micsTitle:'מיקרופונים', micsIntro:'מסמנים את המיקרופונים שרוצים להאזין להם. בלי אף סימון, מאזינים לכל מיקרופון שמחובר. למיקרופון מסומן אפשר לתת שם, עוצמה והגברה משלו (ריק: לפי ההגדרות הכלליות) ומצלמות משלו (בלי סימון: המצלמות הרגילות).', micNone:'אין מיקרופון מחובר.', micAll:'אין סימון: מאזינים לכל מיקרופון שמחובר.', micName:'שם', micVolume:'עוצמה %', micGain:'הגברה dB', micAsIs:'כמו שהיא', micCams:'המצלמות שלו:', micSave:'שמירה והפעלת ההאזנה מחדש', micRestart:'נשמר. התוסף מופעל מחדש, וההאזנה תחזור בעוד כמה שניות.', micSaved:'נשמר.',
       errNoSound:'הקול הזה כבר לא ברשימה.', errChange:'השינוי הזה לא אפשרי.',
       errLabel:'האירוע או התיוג כבר לא מוכרים. טען את הדף מחדש.', errRequest:'הבקשה לא הובנה.',
       errBuiltIn:'אי אפשר להסיר קול מובנה; אפשר לכבות אותו.',
@@ -258,6 +274,7 @@
       helpSounds:'Есть три вида звуков.\n- У лая собаки своя модель.\n- Звуки из списка общей модели (их 521) работают сразу после добавления.\n- Свой звук с любым названием изучается по вашим меткам: не меньше 8 событий с этой меткой и 8 с любой другой.\n\n«вкл.» значит, что приложение слушает этот звук, а в Home Assistant у него есть датчик. Выключенный звук остаётся меткой.\n\nКамеры: какие камеры делают снимок или видео, когда слышен этот звук.',
       helpStatus:'Микрофон: устройство, которое слушает приложение, и насколько громко оно слышит.\n\nМодель лая, на 80 мс звука: сколько времени модель работает над каждым отрезком звука. Несколько миллисекунд — норма.\n\nСамопроверка: при каждом запуске модель лая проверяется на записи с 17 известными случаями лая.\n\nСохранённые события: сверх числа, заданного в настройках, самые старые удаляются. Помеченные записи остаются: по ним приложение учится.',
       errName:'В названии должно быть не меньше двух букв или цифр.', errExists:'Звук с таким названием уже есть.',
+      micsTitle:'Микрофоны', micsIntro:'Отметьте микрофоны, которые нужно слушать. Если ни один не отмечен, слушаются все подключённые. Отмеченному можно задать своё имя, громкость и усиление (пусто: как в настройках) и свои камеры (ни одной: обычные камеры).', micNone:'Микрофон не подключён.', micAll:'Ничего не отмечено: слушаются все подключённые микрофоны.', micName:'Имя', micVolume:'Громкость %', micGain:'Усиление дБ', micAsIs:'как есть', micCams:'Его камеры:', micSave:'Сохранить и перезапустить', micRestart:'Сохранено. Приложение перезапускается; через несколько секунд оно снова слушает.', micSaved:'Сохранено.',
       errNoSound:'Этого звука больше нет в списке.', errChange:'Такое изменение невозможно.',
       errLabel:'Событие или метка больше не известны. Обновите страницу.', errRequest:'Запрос не понят.',
       errBuiltIn:'Встроенный звук нельзя удалить; его можно выключить.',
@@ -339,14 +356,102 @@
     for (const name of ['live', 'events', 'sounds', 'status']) {
       const b = el('button', name === tab ? 'on' : '', t(name));
       b.type = 'button';
-      b.addEventListener('click', () => { tab = name; store.set('sentry-tab', tab); chrome(); });
+      b.addEventListener('click', () => { tab = name; store.set('sentry-tab', tab); chrome(); if (name === 'status') loadMics(); });
       nav.append(b);
       $('tab-' + name).classList.toggle('on', name === tab);
     }
     $('record').textContent = t('record');
     $('record-note').textContent = t('recordNote');
-    renderLive(); renderFilter(); renderEvents(true); renderSounds();
+    renderLive(); renderFilter(); renderEvents(true); renderSounds(); renderMics();
   }
+
+  // ---- microphones (Status tab): chosen from the ones that are connected ---------------
+  let micSet = null;                        // what the App answered: rows, found, general
+  let micDraft = [];                        // the choice being edited
+  const sameMic = (row, source) => !!row.device && source.toLowerCase().includes(row.device.toLowerCase());
+  async function loadMics() {
+    try {
+      micSet = await (await fetch('api/microphones')).json();
+      micDraft = (micSet.rows || []).map(r => ({...r, cameras: [...(r.cameras || [])]}));
+      renderMics();
+    } catch (e) { /* restarting */ }
+  }
+  function renderMics() {
+    const box = $('mics');
+    if (!box || !micSet) return;
+    box.replaceChildren();
+    const found = micSet.found || [];
+    const general = micSet.general || {};
+    // every connected microphone, then the chosen ones that are not connected now
+    const list = found.map(f => ({source: f.source, label: f.name, here: true,
+      row: micDraft.find(r => sameMic(r, f.source))}));
+    for (const r of micDraft) {
+      if (!list.some(m => m.row === r)) list.push({source: r.device, label: r.name || r.device || '?', here: false, row: r});
+    }
+    if (!list.length) box.append(el('div', 'muted', t('micNone')));
+    for (const m of list) {
+      const item = el('div', 'mic');
+      const top = el('label');
+      const on = el('input'); on.type = 'checkbox'; on.checked = !!m.row;
+      on.addEventListener('change', () => {
+        if (on.checked) micDraft.push({name: '', device: m.source, volume: 0, gain_db: 0, cameras: []});
+        else micDraft = micDraft.filter(r => r !== m.row);
+        renderMics();
+      });
+      top.append(on, ' ', el('strong', '', m.label), m.here ? '' : ' · ' + t('notConnected'));
+      item.append(top);
+      if (m.source) { const full = el('div', 'muted', m.source); full.dir = 'ltr'; item.append(full); }
+      if (m.row) {
+        const r = m.row;
+        const line = el('div', 'cams');
+        const field = (text, type, value, hint, set) => {
+          const lab = el('label', '', text + ' ');
+          const inp = el('input'); inp.type = type; inp.value = value; inp.placeholder = hint;
+          if (type === 'number') { inp.min = 0; inp.inputMode = 'numeric'; } else inp.maxLength = 32;
+          inp.addEventListener('input', () => set(inp.value));
+          lab.append(inp);
+          return lab;
+        };
+        line.append(field(t('micName'), 'text', r.name || '', m.label, v => { r.name = v.trim(); }));
+        line.append(field(t('micVolume'), 'number', r.volume || '', general.volume ? String(general.volume) : t('micAsIs'),
+          v => { r.volume = Math.max(0, Math.min(150, parseInt(v, 10) || 0)); }));
+        line.append(field(t('micGain'), 'number', r.gain_db || '', String(general.gain_db || 0),
+          v => { r.gain_db = Math.max(0, Math.min(40, parseInt(v, 10) || 0)); }));
+        item.append(line);
+        if (cameraList.length || r.cameras.length) {
+          const cams = el('div', 'cams');
+          cams.append(el('span', 'muted', t('micCams')));
+          const known = cameraList.length ? cameraList : r.cameras.map(id => ({id, name: id}));
+          for (const cam of known) {
+            const lab = el('label');
+            const c = el('input'); c.type = 'checkbox'; c.checked = r.cameras.includes(cam.id);
+            c.addEventListener('change', () => {
+              r.cameras = c.checked ? [...r.cameras, cam.id] : r.cameras.filter(x => x !== cam.id);
+            });
+            lab.append(c, ' ' + cam.name);
+            cams.append(lab);
+          }
+          item.append(cams);
+        }
+      }
+      box.append(item);
+    }
+    $('mics-note').textContent = micDraft.length ? '' : t('micAll');
+  }
+  $('mics-save').addEventListener('click', async () => {
+    $('mics-err').textContent = '';
+    $('mics-save').disabled = true;
+    try {
+      const j = await post('api/microphones', {rows: micDraft});
+      if (j.ok) {
+        $('mics-note').textContent = t(j.restarting ? 'micRestart' : 'micSaved');
+        setTimeout(() => { $('mics-save').disabled = false; loadMics(); }, j.restarting ? 15000 : 500);
+        return;
+      }
+      $('mics-err').textContent = errText(j.error);
+    } catch (e) { $('mics-err').textContent = String(e); }
+    $('mics-save').disabled = false;
+  });
 
   // ---- live and status ----------------------------------------------------------------
   function renderLive() {
@@ -822,7 +927,7 @@
 
   $('lang').addEventListener('change', e => { lang = e.target.value; store.set('sentry-lang', lang); chrome(); });
   chrome();
-  loadSounds().then(pollEvents);
+  loadSounds().then(pollEvents).then(loadMics);
   pollLive();
   setInterval(pollLive, 2000);
   setInterval(pollEvents, 15000);

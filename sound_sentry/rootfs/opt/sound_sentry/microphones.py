@@ -9,6 +9,7 @@ No Home Assistant and no model here. The tests load this module alone.
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import threading
@@ -44,7 +45,7 @@ def mic_list(opts: dict, sources: list[str] | None = None) -> list[dict[str, Any
 
     `microphone_volume` and `gain_db` are for every microphone; a row of `microphones`
     may give its own `volume` / `gain_db` instead (empty or 0: the general one).
-    `microphones` empty means every microphone there is: `sources` are the ones found
+    `microphones` (chosen on the App's page) empty means every microphone there is: `sources` are the ones found
     at start. One (or none yet) is listened to the plain way, as "main"; several each
     get a name made from the device's.
 
@@ -86,6 +87,41 @@ def mic_list(opts: dict, sources: list[str] | None = None) -> list[dict[str, Any
     return [{"id": MAIN, "name": "", "device": str(opts.get("device") or "").strip(),
              "volume": volume_all, "gain_db": gain_all,
              "cameras": None, "listed": False, "first": True}]
+
+
+CAMERA = re.compile(r"camera\.[a-z0-9_]+")
+MAX_ROWS = 8
+
+
+def clean_rows(rows: Any) -> list[dict[str, Any]] | None:
+    """The microphones chosen on the App's page, made safe to keep: a list of
+    {name, device, volume, gain_db, cameras}. None when it is not such a list."""
+    if not isinstance(rows, list) or len(rows) > MAX_ROWS:
+        return None
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        cams = row.get("cameras")
+        cams = [c for c in (str(x).strip().lower() for x in cams) if CAMERA.fullmatch(c)][:12] \
+            if isinstance(cams, list) else []
+        out.append({"name": str(row.get("name") or "").strip()[:32],
+                    "device": str(row.get("device") or "").strip()[:200],
+                    "volume": _int(row.get("volume"), 0, 150), "gain_db": _int(row.get("gain_db"), 0, 40),
+                    "cameras": cams})
+    return out
+
+
+def load_rows(path: Any) -> list[dict[str, Any]] | None:
+    """The kept choice, or None when nothing was ever chosen on the page."""
+    try:
+        return clean_rows(json.loads(path.read_text()))
+    except (OSError, ValueError):
+        return None
+
+
+def save_rows(path: Any, rows: list[dict[str, Any]]) -> None:
+    path.write_text(json.dumps(rows))
 
 
 def match_source(sources: dict[str, int], wanted: str, taken: set[str]) -> str | None:

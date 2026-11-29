@@ -752,6 +752,31 @@ assert sounds_mod.slug("  Door bell! ") == "door_bell" and sounds_mod.slug("9 li
 assert post("/api/record", {}) == (200, {"ok": True}) and sentry.RECORD.waiting() == {"main"}
 assert sentry.RECORD.take("main") and not sentry.RECORD.waiting()
 post("/api/label", {"id": "20260101-110000", "label": None})
+# -- the microphones chosen on the page
+SRC = "alsa_input.usb-Andrea_Comm_USB-SA-00.analog-stereo"
+sentry.MIC_ROWS = folder / "microphone_rows.json"
+sentry.MIC_SOURCES = lambda: {SRC: 2}
+asked = []
+sentry.RESTART = lambda: asked.append(1)
+st, hd, body = get("/api/microphones")
+mics_now = json.loads(body)
+assert st == 200 and mics_now["rows"] == [] and mics_now["found"] == [
+    {"source": SRC, "name": "Andrea Comm USB-SA", "channels": 2}] and mics_now["general"] == {"volume": 0, "gain_db": 0}
+st, saved = post("/api/microphones", {"rows": [{"name": " Yard ", "device": SRC, "volume": 999, "gain_db": "6",
+                                                "cameras": ["camera.Yard", "switch.x", 5]}]})
+assert st == 200 and saved["restarting"] and saved["rows"] == [
+    {"name": "Yard", "device": SRC, "volume": 150, "gain_db": 6, "cameras": ["camera.yard"]}], saved
+time.sleep(1.4)
+assert asked == [1]                                           # the App restarts itself with the choice
+assert mics_mod.load_rows(sentry.MIC_ROWS) == saved["rows"] and json.loads(get("/api/microphones")[2])["rows"] == saved["rows"]
+assert mics_mod.mic_list({"microphone_volume": 60, "microphones": saved["rows"]}, [SRC])[0] == {
+    "id": "yard", "name": "Yard", "device": SRC, "volume": 150, "gain_db": 6, "cameras": ["camera.yard"],
+    "listed": True, "first": True}
+assert post("/api/microphones", {"rows": "x"})[0] == 400 and post("/api/microphones", {"rows": [1]})[0] == 400
+assert post("/api/microphones", {"rows": [{}] * 9})[0] == 400
+assert post("/api/microphones", {"rows": []})[0] == 200 and mics_mod.load_rows(sentry.MIC_ROWS) == []
+assert mics_mod.load_rows(folder / "none.json") is None
+sentry.RESTART = None
 sentry.Page.allowed = sentry.INGRESS_ONLY
 assert post("/api/label", {"id": "20260101-110000", "label": "bark"})[0] == 403     # not the gateway
 assert sentry.read_label(folder, "20260101-110000") is None

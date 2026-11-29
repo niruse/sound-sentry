@@ -80,21 +80,15 @@ What that means for this App:
   crying baby was confirmed as a bark once the confirmation was loosened to 2 windows.
 
 ## Several microphones
-Leave `microphones` empty and the App listens to every microphone that is connected when
-it starts (after plugging another one in, restart the App). One microphone is simply
-listened to; several each get a name made from the device's name. To choose which ones,
-or to name them, list them - one row or several:
+The App listens to every microphone that is connected when it starts (after plugging
+another one in, restart the App). One microphone is simply listened to; several each get a
+name made from the device's name.
 
-```yaml
-microphones:
-  - name: Yard
-    device: usb-Andrea          # a part of the microphone's name, as the log shows it
-  - name: Nursery
-    device: usb-Generic
-    gain_db: 10                 # optional, as are name, volume and cameras
-    cameras:
-      - camera.nursery
-```
+To choose which ones, open the App's page, **Status** tab, **Microphones**: it lists the
+microphones that are connected. Tick the ones to listen to; a ticked one can be given a
+name, a volume and a gain of its own, and cameras of its own, picked from Home Assistant's
+cameras. **Save and restart listening** restarts the App with the new choice. With none
+ticked, every connected microphone is listened to.
 
 - Each microphone has a listener of its own; the name is shown on its events and sent
   with the Home Assistant event (`microphone`).
@@ -104,12 +98,11 @@ microphones:
   first one in the list.
 - `cameras` are the cameras for what that microphone hears, unless the sound has cameras
   of its own (the Sounds tab), which come first.
-- A microphone takes only a device that matches its `device` and that no other
-  microphone in the list has taken. One that is not plugged in shows "not connected"
-  and is looked for again every 30 seconds.
-- `microphone_volume` and `gain_db` in the options are for every microphone. A row's own
-  `volume` or `gain_db` replaces them for that microphone (empty or 0: the general one).
-- A row without a `name` is called by its `device`.
+- A chosen microphone that is not plugged in shows "not connected" and is looked for
+  again every 30 seconds.
+- `microphone_volume` and `gain_db` in the options are for every microphone. A volume
+  or gain given to one microphone on the page replaces them for it (empty: the general one).
+- A microphone without a name is called by its device.
 - Every microphone costs about as much processor as the first - a few percent of one
   core on a Raspberry Pi 5. The Status tab shows the time the bark model takes for each.
 
@@ -308,7 +301,6 @@ not fill the disk.
   read the files. Lower `keep_events` to keep less.
 
 ## Options
-- `microphones`: see "Several microphones". Empty (default): every microphone found.
 - `microphone_volume`, `gain_db`: for every microphone; see "How loud the microphone is".
 - `second_opinion`: see "A second opinion".
 - `unknown_noise_per_day`: see "Teaching it your sounds".
