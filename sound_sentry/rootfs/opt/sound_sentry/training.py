@@ -186,6 +186,23 @@ class Trainer:
                 out[sound_id] = float(score(head, vector)[0])
         return out
 
+    def like(self, clip: str) -> dict[str, float]:
+        """How much a clip is like each learned sound: the best of its seconds, 0..1."""
+        with self._lock:
+            got = self._cache.get(clip)
+        if got is None:
+            try:
+                got = self._vectors(clip)
+            except Exception:  # noqa: BLE001 - a suggestion is optional
+                got = None
+        if got is None or not len(got):
+            return {}
+        out: dict[str, float] = {}
+        for vector in got:
+            for sound_id, value in self.scores(vector).items():
+                out[sound_id] = max(out.get(sound_id, 0.0), value)
+        return {sound_id: round(value, 2) for sound_id, value in out.items()}
+
     # -- what the page asks ------------------------------------------------------------
     def status(self) -> dict[str, dict[str, Any]]:
         labels = list(self._labelled().values())

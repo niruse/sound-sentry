@@ -92,6 +92,8 @@ the options in steps, and listen to a clip after each one: the noise rises with 
 | To say what an event was | On the event: tap the sound's button, or **Another sound…** for one that is not in your list yet. |
 | Examples of a sound | **Record now** right after it happens; loud unrecognised sounds and "almost a bark" moments are kept by themselves. |
 | A sound that should NOT alert (a door taken for a bark) | Teach it as a sound of your own, then **Sounds** tab → tick **bypass** on it. Its events go under **Bypassed** in the Events filter, not in "All events". |
+| A noise that is not worth an event (a truck, the neighbour's gate) | On its event press **Ignore…** and give the noise a name of its own - one name for each noise. The event moves under **Bypassed** at once. The noise is ignored by itself only after it was learned: 8 clips of it and 8 of other things; until then mark each one the same way. |
+| See what was loud but not recognised | Events filter → **Not recognised**. Those moments are kept there and not in "All events". |
 | A name for your sound in another language | **Sounds** tab → the boxes under the sound (shown when the page has more than one language). |
 | To see how the learning stands | **Sounds** tab: how many clips, how well it did in its own check, and **Learn now**. |
 
@@ -121,8 +123,21 @@ take one row: one camera at a time, its picture beside its video, with the other
 tap on their name (or a swipe) away; tap the picture to see it large. The events come ten
 to a page, with **Previous** and **Next** under the list. **Record now** keeps the
 last seconds as an event of your own. The filter chooses what is shown: all events, the
-ones not labelled yet, one label, or **Bypassed** - the moments a bypassed sound was heard,
-which are kept out of "All events".
+ones not labelled yet, one label, **Not recognised** - the loud or nearly-a-bark moments
+nobody has named yet - or **Bypassed** - the moments a bypassed sound was heard and the
+events you marked as a noise to ignore. Both are kept out of "All events", and both stay
+there to be looked at, so nothing that was missed is lost.
+
+**Ignore…** on an event is for a noise that is not worth an event. Give it a name of its
+own - two different noises should not share a name, because each is learned by itself -
+or pick one you named before; when a noise that was already learned fits the clip, it is
+offered first ("Sounds like: Garbage truck 86%"). The event is hidden at once. Noises like
+it are ignored by themselves only after the App has learned the noise, which takes 8 clips
+of it and 8 of other things: until then they keep appearing and each has to be marked.
+One clip is not enough to tell a noise from the rest - on real recordings, unrelated
+sounds came out more alike than two clips of the same noise.
+
+![An unnamed noise, with Ignore… open](examples/images/page-ignore.png)
 
 ![The Events tab](examples/images/events-page.png)
 

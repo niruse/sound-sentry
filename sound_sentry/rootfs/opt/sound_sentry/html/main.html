@@ -48,6 +48,7 @@
   details.help div { white-space:pre-line; color:var(--muted); font-size:13.5px; margin-top:8px; }
   .stage { display:grid; gap:6px; margin-top:10px; touch-action:pan-y; }
   .stage.two { grid-template-columns:1fr 1fr; }
+  .stage:not(.two) { max-width:560px; }
   .pane { position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:#000; }
   .pane img, .pane video { width:100%; height:100%; object-fit:contain; display:block; }
   .pane img { cursor:zoom-in; }
@@ -61,6 +62,8 @@
   .tabs button { flex:0 0 auto; font:inherit; font-size:13px; padding:5px 12px; border-radius:999px; cursor:pointer;
                  border:1px solid var(--line); background:transparent; color:var(--text); }
   .tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .notice { border-color:var(--warn); font-size:13.5px; }
+  .labels button.like { border-style:dashed; border-color:var(--accent); color:var(--accent); }
   .pager { display:flex; justify-content:center; align-items:center; gap:12px; margin:6px 0 12px; }
   .empty { text-align:center; color:var(--muted); padding:26px 10px; }
   .labels { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px;
@@ -131,6 +134,7 @@
       <button class="btn primary" id="record" type="button"></button>
     </div>
     <div class="muted" id="record-note" style="margin-bottom:10px"></div>
+    <div class="card notice" id="notice" style="display:none"></div>
     <div id="events"></div>
   </section>
 
@@ -179,6 +183,11 @@
       threshold:'Threshold', probNow:'Bark probability now',
       noEvents:'No events yet. They appear here with their sound, pictures and videos.',
       pagePrev:'Previous', pageNext:'Next', pageOf:(a, b) => `Page ${a} of ${b}`,
+      unknownFilter:'Not recognised', ignoreBtn:'Ignore…', ignoreNew:'A new noise: its name', ignoreAdd:'Add and ignore',
+      ignoreHint:'Give each noise a name of its own - two different noises should not share one. This event is hidden at once (it stays under "Bypassed"). Noises like it are ignored by themselves only after the App has learned the noise: 8 clips of it and 8 of other things. Until then they keep appearing - mark each one the same way.',
+      ignoreHave:(n, need) => `${n} of ${need} clips`, ignoreOn:'learned',
+      ignoreDone:(name, n, need) => `Hidden under "Bypassed" as "${name}".` + (n >= need ? '' : ` It is not ignored by itself yet: ${need - n} more clips of it are needed.`),
+      looksLike:(name, pct) => `Sounds like: ${name} ${pct}%`,
       sure:'sure', direction:'direction', barks:'barks', whatWasIt:'What was it?', other:'Something else',
       noClip:'No sound clip for this event.',
       barkAt:(s) => `The moment it reacted to is ${s} s into the clip. The clip is played louder than it was recorded.`,
@@ -201,7 +210,7 @@
       levelsNote:'0 dB is the loudest the microphone can record; a quiet room is around -50. A sound has to stand out from the room to be judged.',
       helpTitle:'What am I looking at?',
       helpLive:'The big number is how sure the bark model is right now (the highest of the last two seconds). The red line on the bar is the threshold a bark has to pass.\n\nInput level is how loud the microphone hears, in dB below full scale: 0 is the loudest possible, -30 is quiet, -50 is a silent room. The graph shows the last 5 minutes, the newest at the right.',
-      helpEvents:'An event is kept every time a sound is recognised, when you press Record now, and when something loud happens that nothing recognised. It holds the sound clip, and the pictures and videos the cameras took.\n\nThe wave shows the whole clip. The orange line is the moment the App reacted to; tap anywhere on the wave to play from there. Clips are played louder than they were recorded.\n\nSecond opinion is what the general model heard in those seconds. It is only shown; it decides nothing.\n\nWhat was it? Your answer is what the App learns from. Tap the sound, or Another sound… for one that is not in your list. A second tap takes the label off.',
+      helpEvents:'An event is kept every time a sound is recognised, when you press Record now, and when something loud happens that nothing recognised. It holds the sound clip, and the pictures and videos the cameras took.\n\nThe wave shows the whole clip. The orange line is the moment the App reacted to; tap anywhere on the wave to play from there. Clips are played louder than they were recorded.\n\nSecond opinion is what the general model heard in those seconds. It is only shown; it decides nothing.\n\nWhat was it? Your answer is what the App learns from. Tap the sound, or Another sound… for one that is not in your list. A second tap takes the label off.\n\nIgnore… is for a noise that is not worth an event. Give it a name of its own; the event moves under Bypassed at once, and after 8 clips of that noise (and 8 of other things) the App ignores it by itself. Loud moments nobody named are under Not recognised, not in All events.',
       helpSounds:'There are three kinds of sound.\n- The dog bark has a model of its own.\n- Sounds from the general model\'s list (521 of them) work as soon as you add them.\n- A sound of your own, by any name, is learned from your labels: at least 8 events labelled as it and 8 as anything else.\n\n"on" means the App listens for the sound and Home Assistant gets a sensor for it. A sound that is off is still a label you can give.\n\nCameras: which cameras take a picture, or a video, when this sound is heard.',
       helpStatus:'Microphone: the device being listened to, and how loud it hears.\n\nBark model, per 80 ms of sound: how long the model works on each piece of sound. A few milliseconds is normal.\n\nSelf-test: at every start the bark model is run on a recording with 17 known barks.\n\nEvents kept: beyond the number set in the options the oldest are removed. Clips you labelled are kept, because the App learns from them.',
       errName:'The name needs at least two letters or digits.', errExists:'A sound with this name already exists.',
@@ -222,6 +231,11 @@
       threshold:'סף', probNow:'הסתברות לנביחה כרגע',
       noEvents:'אין עדיין אירועים. הם יופיעו כאן עם ההקלטה, התמונות והסרטונים.',
       pagePrev:'הקודם', pageNext:'הבא', pageOf:(a, b) => `עמוד ${a} מתוך ${b}`,
+      unknownFilter:'לא מזוהים', ignoreBtn:'להתעלם…', ignoreNew:'רעש חדש: השם שלו', ignoreAdd:'הוסף והתעלם',
+      ignoreHint:'תן לכל רעש שם משלו - שני רעשים שונים לא צריכים לחלוק שם. האירוע הזה מוסתר מיד (הוא נשאר תחת "התעלמנו"). התעלמות אוטומטית מרעשים דומים מתחילה רק אחרי שהתוסף למד את הרעש: 8 הקלטות שלו ו‑8 של דברים אחרים. עד אז הם ימשיכו להופיע - סמן כל אחד באותה צורה.',
+      ignoreHave:(n, need) => `${n} מתוך ${need} הקלטות`, ignoreOn:'נלמד',
+      ignoreDone:(name, n, need) => `הוסתר תחת "התעלמנו" בתור "${name}".` + (n >= need ? '' : ` עדיין אין התעלמות אוטומטית: חסרות עוד ${need - n} הקלטות שלו.`),
+      looksLike:(name, pct) => `נשמע כמו: ${name} ${pct}%`,
       sure:'ודאות', direction:'כיוון', barks:'נביחות', whatWasIt:'מה זה היה?', other:'משהו אחר',
       noClip:'אין הקלטת קול לאירוע הזה.',
       barkAt:(s) => `הרגע שזוהה נמצא ${s} שניות מתחילת ההקלטה. הקליפ מנוגן חזק יותר ממה שהוקלט.`,
@@ -244,7 +258,7 @@
       levelsNote:'0 dB הוא הכי חזק שהמיקרופון יכול להקליט; חדר שקט נמצא סביב 50-. קול צריך לבלוט מעל רעש החדר כדי להיבדק.',
       helpTitle:'מה אני רואה כאן?',
       helpLive:'המספר הגדול הוא כמה מודל הנביחות בטוח כרגע (הגבוה ביותר בשתי השניות האחרונות). הקו האדום על הפס הוא הסף שנביחה צריכה לעבור.\n\nעוצמת קלט היא כמה חזק המיקרופון שומע, ב-dB מתחת למקסימום: 0 הוא הכי חזק שאפשר, 30- זה שקט, 50- זה חדר דומם. הגרף מציג את 5 הדקות האחרונות, החדש ביותר מימין.',
-      helpEvents:'אירוע נשמר בכל פעם שקול מזוהה, כשלוחצים "הקלט עכשיו", וכשקורה משהו חזק ששום דבר לא זיהה. הוא כולל את קליפ הקול ואת התמונות והסרטונים שהמצלמות צילמו.\n\nהגל מציג את כל הקליפ. הקו הכתום הוא הרגע שהתוסף הגיב אליו; הקשה על הגל מנגנת מהנקודה שהקשת. הקליפים מנוגנים חזק יותר ממה שהוקלטו.\n\n"דעה שנייה" היא מה שהמודל הכללי שמע באותן שניות. היא רק מוצגת ולא מחליטה כלום.\n\n"מה זה היה?" התשובה שלך היא מה שהתוסף לומד ממנו. הקש על הקול, או על "קול אחר…" לקול שעוד לא ברשימה. הקשה שנייה מסירה את התיוג.',
+      helpEvents:'אירוע נשמר בכל פעם שקול מזוהה, כשלוחצים "הקלט עכשיו", וכשקורה משהו חזק ששום דבר לא זיהה. הוא כולל את קליפ הקול ואת התמונות והסרטונים שהמצלמות צילמו.\n\nהגל מציג את כל הקליפ. הקו הכתום הוא הרגע שהתוסף הגיב אליו; הקשה על הגל מנגנת מהנקודה שהקשת. הקליפים מנוגנים חזק יותר ממה שהוקלטו.\n\n"דעה שנייה" היא מה שהמודל הכללי שמע באותן שניות. היא רק מוצגת ולא מחליטה כלום.\n\n"מה זה היה?" התשובה שלך היא מה שהתוסף לומד ממנו. הקש על הקול, או על "קול אחר…" לקול שעוד לא ברשימה. הקשה שנייה מסירה את התיוג.\n\n"להתעלם…" מיועד לרעש שלא שווה אירוע. תן לו שם משלו; האירוע עובר מיד אל "התעלמנו", ואחרי 8 הקלטות של הרעש (ו‑8 של דברים אחרים) התוסף מתעלם ממנו לבד. רגעים חזקים שאף אחד לא נתן להם שם נמצאים תחת "לא מזוהים", לא תחת "כל האירועים".',
       helpSounds:'יש שלושה סוגי קולות.\n- לנביחת כלב יש מודל משלה.\n- קולות מרשימת המודל הכללי (521 קולות) עובדים מיד כשמוסיפים אותם.\n- קול משלך, בכל שם, נלמד מהתיוגים שלך: לפחות 8 אירועים שתויגו כקול הזה ו-8 שתויגו כמשהו אחר.\n\n"פעיל" אומר שהתוסף מאזין לקול ושב-Home Assistant יש לו חיישן. קול כבוי עדיין משמש כתיוג.\n\nמצלמות: אילו מצלמות מצלמות תמונה או סרטון כשהקול הזה נשמע.',
       helpStatus:'מיקרופון: ההתקן שמאזינים לו, וכמה חזק הוא שומע.\n\nמודל הנביחה, לכל 80 אלפיות שנייה: כמה זמן המודל עובד על כל פיסת קול. כמה אלפיות שנייה זה תקין.\n\nבדיקה עצמית: בכל הפעלה מריצים את מודל הנביחות על הקלטה עם 17 נביחות ידועות.\n\nאירועים שמורים: מעבר למספר שנקבע בהגדרות, הישנים נמחקים. קליפים שתייגת נשמרים, כי התוסף לומד מהם.',
       errName:'השם צריך לפחות שתי אותיות או ספרות.', errExists:'כבר יש קול בשם הזה.',
@@ -265,6 +279,11 @@
       threshold:'Порог', probNow:'Вероятность лая сейчас',
       noEvents:'Событий пока нет. Они появятся здесь со звуком, снимками и видео.',
       pagePrev:'Назад', pageNext:'Далее', pageOf:(a, b) => `Страница ${a} из ${b}`,
+      unknownFilter:'Не распознаны', ignoreBtn:'Пропускать…', ignoreNew:'Новый шум: его название', ignoreAdd:'Добавить и пропускать',
+      ignoreHint:'Дайте каждому шуму своё название - два разных шума не должны делить одно. Это событие скрывается сразу (оно остаётся в «Пропущенных»). Похожие шумы пропускаются сами только после того, как приложение выучит шум: 8 записей его и 8 записей другого. До тех пор они будут появляться - отмечайте каждый так же.',
+      ignoreHave:(n, need) => `${n} из ${need} записей`, ignoreOn:'выучен',
+      ignoreDone:(name, n, need) => `Скрыто в «Пропущенных» как «${name}».` + (n >= need ? '' : ` Сам он пока не пропускается: нужно ещё ${need - n} записей.`),
+      looksLike:(name, pct) => `Похоже на: ${name} ${pct}%`,
       sure:'уверенность', direction:'направление', barks:'лай', whatWasIt:'Что это было?', other:'Что-то другое',
       noClip:'У этого события нет записи звука.',
       barkAt:(s) => `Момент срабатывания — на ${s}-й секунде записи. Запись воспроизводится громче, чем была записана.`,
@@ -287,7 +306,7 @@
       levelsNote:'0 дБ — самый громкий звук, который может записать микрофон; тихая комната — около -50. Звук должен выделяться на фоне комнаты, чтобы его оценили.',
       helpTitle:'Что здесь показано?',
       helpLive:'Большое число — насколько модель лая уверена сейчас (максимум за последние две секунды). Красная линия на шкале — порог, который должен пройти лай.\n\nУровень входа — насколько громко слышит микрофон, в дБ ниже максимума: 0 — громче некуда, -30 — тихо, -50 — тишина в комнате. График показывает последние 5 минут, самое новое справа.',
-      helpEvents:'Событие сохраняется каждый раз, когда распознан звук, когда вы нажали «Записать сейчас» и когда произошло что-то громкое, что ничем не распознано. В нём запись звука, а также снимки и видео с камер.\n\nВолна показывает всю запись. Оранжевая линия — момент срабатывания; нажмите на волну, чтобы воспроизвести с этого места. Записи воспроизводятся громче, чем были записаны.\n\n«Второе мнение» — что услышала общая модель в эти секунды. Оно только показывается и ничего не решает.\n\n«Что это было?» По вашему ответу приложение учится. Нажмите на звук или на «Другой звук…», если его нет в списке. Повторное нажатие снимает метку.',
+      helpEvents:'Событие сохраняется каждый раз, когда распознан звук, когда вы нажали «Записать сейчас» и когда произошло что-то громкое, что ничем не распознано. В нём запись звука, а также снимки и видео с камер.\n\nВолна показывает всю запись. Оранжевая линия — момент срабатывания; нажмите на волну, чтобы воспроизвести с этого места. Записи воспроизводятся громче, чем были записаны.\n\n«Второе мнение» — что услышала общая модель в эти секунды. Оно только показывается и ничего не решает.\n\n«Что это было?» По вашему ответу приложение учится. Нажмите на звук или на «Другой звук…», если его нет в списке. Повторное нажатие снимает метку.\n\n«Пропускать…» — для шума, который не стоит события. Дайте ему своё название; событие сразу уходит в «Пропущенные», а после 8 записей этого шума (и 8 записей другого) приложение пропускает его само. Громкие моменты без названия находятся в «Не распознаны», а не во «Всех событиях».',
       helpSounds:'Есть три вида звуков.\n- У лая собаки своя модель.\n- Звуки из списка общей модели (их 521) работают сразу после добавления.\n- Свой звук с любым названием изучается по вашим меткам: не меньше 8 событий с этой меткой и 8 с любой другой.\n\n«вкл.» значит, что приложение слушает этот звук, а в Home Assistant у него есть датчик. Выключенный звук остаётся меткой.\n\nКамеры: какие камеры делают снимок или видео, когда слышен этот звук.',
       helpStatus:'Микрофон: устройство, которое слушает приложение, и насколько громко оно слышит.\n\nМодель лая, на 80 мс звука: сколько времени модель работает над каждым отрезком звука. Несколько миллисекунд — норма.\n\nСамопроверка: при каждом запуске модель лая проверяется на записи с 17 известными случаями лая.\n\nСохранённые события: сверх числа, заданного в настройках, самые старые удаляются. Помеченные записи остаются: по ним приложение учится.',
       errName:'В названии должно быть не меньше двух букв или цифр.', errExists:'Звук с таким названием уже есть.',
@@ -499,16 +518,63 @@
   }
 
   // ---- events ---------------------------------------------------------------------------
+  // Kept out of "All events": what a bypassed sound was heard in or was labelled as one
+  // (under "Bypassed"), and the loud or nearly-a-bark moments nobody has named yet
+  // (under "Not recognised") - they are kept, so nothing that was missed is lost.
+  const ignoredIds = () => new Set(sounds.filter(s => s.ignore).map(s => s.id));
+  const hiddenEv = (e, ids) => !!e.bypassed || ids.has(e.label);
+  const unknownEv = (e, ids) => !hiddenEv(e, ids) && !e.label && (e.kind === 'unknown' || e.kind === 'near');
   function counts() {
-    const seen = current.filter(e => !e.bypassed), by = current.length - seen.length;
-    const done = seen.filter(e => e.label).length;
-    $('count').textContent = !current.length ? '' : seen.length + ' · ' + t('labelled') + ': ' + done +
-      (by ? ' · ' + t('bypassed') + ': ' + by : '');
+    const ids = ignoredIds();
+    const by = current.filter(e => hiddenEv(e, ids)).length, un = current.filter(e => unknownEv(e, ids)).length;
+    const done = current.filter(e => e.label && !hiddenEv(e, ids)).length;
+    $('count').textContent = !current.length ? '' : (current.length - by - un) + ' · ' + t('labelled') + ': ' + done +
+      (un ? ' · ' + t('unknownFilter') + ': ' + un : '') + (by ? ' · ' + t('bypassed') + ': ' + by : '');
+  }
+  let noticeTimer = 0;
+  function notice(text) {
+    const box = $('notice');
+    box.textContent = text; box.style.display = '';
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { box.style.display = 'none'; }, 30000);
+  }
+  // which learned sound an event's clip is most like, asked once for each event
+  const likes = new Map();
+  function likeOf(ev) {
+    if (!likes.has(ev.id)) likes.set(ev.id, (async () => {
+      try {
+        const scores = (await (await fetch('api/like?id=' + ev.id)).json()).scores || {};
+        const best = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];
+        const sound = best && best[1] >= 0.5 ? sounds.find(s => s.id === best[0]) : null;
+        return sound ? {sound, pct: Math.round(best[1] * 100)} : null;
+      } catch (e) { return null; }
+    })());
+    return likes.get(ev.id);
+  }
+  // An event marked as a noise to ignore: a noise of its own name, bypassed, with this
+  // event as one of its clips. `what` is one of the sounds, or the name of a new one.
+  async function ignoreAs(ev, what, note) {
+    try {
+      let sound = typeof what === 'string'
+        ? sounds.find(x => x.source === 'trained' && soundNames(x).some(n => n.toLowerCase() === what.toLowerCase())) : what;
+      const j = !sound ? await post('api/sounds', {action: 'add', name: what, names: {[lang]: what}, ignore: true})
+        : !sound.ignore ? await post('api/sounds', {action: 'update', id: sound.id, ignore: true}) : null;
+      if (j && !j.ok) { note.textContent = errText(j.error); return; }
+      if (j) { sounds = j.sounds; labels = j.labels; sound = j.sound; }
+      const r = await post('api/label', {id: ev.id, label: sound.id});
+      if (!r.ok) { note.textContent = errText(r.error); return; }
+      ev.label = r.label || null;
+      const now = current.find(e => e.id === ev.id);
+      if (now) now.label = ev.label;
+      notice(t('ignoreDone', soundName(sound), current.filter(e => e.label === sound.id).length, (training[sound.id] || {}).needed || 8));
+      renderFilter(); renderEvents(true); renderSounds();
+      loadSounds();                                           // how its learning stands now
+    } catch (e) { note.textContent = String(e); }
   }
   function renderFilter() {
     const sel = $('filter');
     sel.replaceChildren();
-    for (const [value, text] of [['all', t('all')], ['none', t('unlabelled')], ['bypassed', t('bypassed')], ...labels.map(l => [l, labelName(l)])]) {
+    for (const [value, text] of [['all', t('all')], ['none', t('unlabelled')], ['unknown', t('unknownFilter')], ['bypassed', t('bypassed')], ...labels.map(l => [l, labelName(l)])]) {
       const o = el('option', '', text); o.value = value; sel.append(o);
     }
     sel.value = [...sel.options].some(o => o.value === filter) ? filter : (filter = 'all');
@@ -533,7 +599,8 @@
             if (c) c.lab = JSON.stringify([ev.label, labels, sounds.map(s => s.name), lang]);
             shown = JSON.stringify([current, labels, lang, filter]);
             counts(); renderSounds();
-            if (filter !== 'all') renderEvents(true);          // it may no longer belong in this view
+            const ids = ignoredIds();                          // it may no longer belong in this view
+            if (filter !== 'all' || hiddenEv(ev, ids) || unknownEv(ev, ids)) renderEvents(true);
           }
         } catch (e) { /* left as it was */ }
         buttons.forEach(x => { x.disabled = false; });
@@ -558,6 +625,44 @@
       if (open) box.focus(); else list.classList.remove('open');
     });
     row.append(more, pick);
+    // a noise not worth an event: name it (each noise its own name) and it is kept apart
+    const ign = el('button', 'other', t('ignoreBtn')); ign.type = 'button';
+    const ipick = el('div', 'picker'); ipick.style.display = 'none'; ipick.style.flexBasis = '100%';
+    const inote = el('div', 'err');
+    ign.addEventListener('click', () => {
+      const open = ipick.style.display === 'none';
+      ipick.style.display = open ? '' : 'none';
+      if (!open) return;
+      const line = el('div', 'row'); line.style.margin = '8px 0';
+      for (const s of sounds.filter(x => x.ignore && x.source === 'trained')) {
+        const st = training[s.id] || {};
+        const b = el('button', ev.label === s.id ? 'on' : '', soundName(s) + ' · ' +
+          (st.state === 'ready' ? t('ignoreOn') : t('ignoreHave', st.positives || 0, st.needed || 8)));
+        b.type = 'button';
+        b.addEventListener('click', () => ignoreAs(ev, s, inote));
+        line.append(b);
+      }
+      const name = el('input'); name.type = 'text'; name.maxLength = 60; name.placeholder = t('ignoreNew');
+      const add = el('button', '', t('ignoreAdd')); add.type = 'button';
+      add.addEventListener('click', () => { const v = name.value.trim(); if (v) ignoreAs(ev, v, inote); else name.focus(); });
+      ipick.replaceChildren(el('div', 'muted', t('ignoreHint')), line, name, add, inote);
+      add.style.marginTop = '8px';
+    });
+    row.append(ign, ipick);
+    // a sound that was learned and fits this clip is offered first
+    if (!ev.label && Object.values(training).some(s => s.state === 'ready')) {
+      const hint = el('button', 'like'); hint.type = 'button'; hint.style.display = 'none';
+      row.children[0].after(hint);
+      likeOf(ev).then(best => {
+        if (!best || ev.label) return;
+        hint.textContent = t('looksLike', soundName(best.sound), best.pct);
+        hint.style.display = '';
+        hint.addEventListener('click', () => {
+          const same = buttons.find(b => b.dataset.value === best.sound.id);
+          if (best.sound.ignore || !same) ignoreAs(ev, best.sound, inote); else same.click();
+        });
+      });
+    }
     return row;
   }
   // The cards on the page, by event: {node, media, lab}. A card is built once and then left
@@ -641,14 +746,16 @@
     return box;
   }
   function renderEvents(force) {
-    const key = JSON.stringify([current, labels, lang, filter, pageNow.events]);
+    const key = JSON.stringify([current, labels, lang, filter, pageNow.events, sounds.map(s => !!s.ignore)]);
+    const ids = ignoredIds();
     if (!force && key === shown) return;      // nothing new
     shown = key;
     const box = $('events');
     counts();
     // bypassed events are kept apart: only their own filter (and a label's) shows them
-    const every = current.filter(e => filter === 'bypassed' ? !!e.bypassed
-      : filter === 'all' ? !e.bypassed : filter === 'none' ? (!e.label && !e.bypassed) : e.label === filter);
+    const every = current.filter(e => filter === 'bypassed' ? hiddenEv(e, ids) : filter === 'unknown' ? unknownEv(e, ids)
+      : filter === 'all' ? !hiddenEv(e, ids) && !unknownEv(e, ids)
+      : filter === 'none' ? (!e.label && !hiddenEv(e, ids)) : e.label === filter);
     const empty = box.querySelector('.empty');
     if (empty) empty.remove();
     const turned = box.querySelector('.pager');
@@ -773,7 +880,7 @@
       else if (ev.kind === 'unknown') head.append(el('span', 'pill kind', t('kindUnknown')));
       else if (ev.kind === 'near') head.append(el('span', 'pill kind', t('kindNear')));
       if (ev.bypassed) head.append(el('span', 'pill', t('bypassedPill')));
-      else if (ev.kind && ev.kind !== 'bark') head.append(el('span', 'pill kind', labelName(ev.kind)));
+      else if (ev.kind && !['bark', 'manual', 'unknown', 'near'].includes(ev.kind)) head.append(el('span', 'pill kind', labelName(ev.kind)));
       if (ev.microphone) head.append(el('span', 'pill', ev.microphone));
       if (ev.probability) head.append(el('span', 'pill', Math.round(ev.probability * 100) + '% ' + t('sure')));
       if (ev.direction != null) head.append(el('span', 'pill', t('direction') + ' ' + ev.direction + '°'));

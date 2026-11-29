@@ -1552,6 +1552,11 @@ class Page(BaseHTTPRequestHandler):
             except ValueError:
                 seconds = 10.0
             self._json(200, where_time_goes(max(1.0, min(30.0, seconds))))
+        elif path.endswith("/api/like"):
+            # which learned sound an event's clip is most like: api/like?id=<event>
+            event = self.path.partition("id=")[2].split("&")[0]
+            known = bool(EVENT_RE.match(event + ".wav")) and (EVENTS / f"{event}.wav").is_file()
+            self._json(200, {"scores": TRAINER.like(event) if known and TRAINER is not None else {}})
         elif path.endswith("/api/events") or path == "/api/events":
             self._send(200, "application/json", json.dumps(list_events(EVENTS)).encode())
         elif "/media/" in path or path.startswith("media/"):
@@ -1642,6 +1647,9 @@ class Page(BaseHTTPRequestHandler):
             sound, why = SOUNDS.add(body["name"], classes)
             if sound is not None and isinstance(body.get("names"), dict):
                 sound, why = SOUNDS.update(sound["id"], {"names": body["names"]})
+            if sound is not None and body.get("ignore") is True:
+                # a noise named from an event, to be bypassed once it is learned
+                sound, why = SOUNDS.update(sound["id"], {"ignore": True})
             if sound is not None and body.get("enabled") is False and sound.get("enabled"):
                 # added only to label an event with: not listened for until switched on
                 sound, why = SOUNDS.update(sound["id"], {"enabled": False})

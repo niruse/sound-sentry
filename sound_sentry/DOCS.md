@@ -245,6 +245,23 @@ tick **bypass** on it. From then on, when it is heard:
   events": choose **Bypassed** in the Events tab's filter to see them, hear them, and label
   one that was a real bark after all - that teaches the App the difference.
 
+**A noise not worth an event.** On any event, **Ignore…** names the noise in it: type a
+name for a new noise, or pick one you named before (each shows how many clips it has, or
+"learned"). Give every noise its own name - a truck and a gate under one name would be
+learned as one sound, badly. What happens then:
+
+- the event is hidden at once: it moves under **Bypassed**;
+- the noise becomes a sound of your own with **bypass** ticked, listed on the Sounds tab;
+- noises like it are ignored by themselves only after it is learned - 8 clips of it and 8
+  of other things. Until then they keep appearing; mark each one the same way. The page
+  says how many are still missing;
+- once a noise is learned, an event that sounds like it offers it first ("Sounds like:
+  ... 86%"), so marking is one tap.
+
+Loud moments and "almost a bark" moments that nobody has named are not in "All events"
+either: they are under **Not recognised** in the filter, kept, so you can check there
+that nothing was missed.
+
 A sound from the general model's list can be bypassed the same way. While any bypassed
 sound is switched on, a bark is announced half a second later than otherwise: the time it
 takes to have the whole second around it to compare.

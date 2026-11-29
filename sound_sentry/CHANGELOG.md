@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.26.0
+- **Ignore… on an event**: a noise that is not worth an event gets a name of its own and
+  the event moves under "Bypassed" at once. Each noise is a sound of its own with bypass
+  ticked, so two different noises are not mixed. The page says plainly that the noise is
+  ignored by itself only after it was learned (8 clips of it and 8 of other things) and
+  how many are still missing.
+- **"Sounds like"**: when a sound that was already learned fits an event's clip, it is
+  offered first, with how well it fits.
+- **Not recognised**: loud moments and "almost a bark" moments that nobody has named are
+  no longer in "All events". They are kept under their own filter.
+- An event with one picture no longer fills the whole width of a wide screen.
+
 ## 0.25.0
 - **An event's pictures and videos in one row.** Each camera's picture and video were
   stacked one under the other, so an event with two cameras was four frames tall. Now an

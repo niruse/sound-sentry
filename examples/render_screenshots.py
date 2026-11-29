@@ -73,8 +73,17 @@ EVENTS = [
      "kind": "unknown", "pictures": [], "videos": [],
      "second_opinion": {"verdict": "Beep, bleep", "dog": 0.0, "baby_cry": 0.0, "level_db": -18.0,
                         "top": [["Beep, bleep", 0.44], ["Microwave oven", 0.21], ["Alarm clock", 0.12]]}},
+    {"id": "20260518-173020", "audio": "20260518-173020.wav", "barks": 1, "probability": 0,
+     "direction": None, "audio_bark_at": 15.0, "sound_in_video": None, "label": None,
+     "kind": "unknown", "pictures": [{"camera": "front_gate", "at": "173020", "file": "gate.jpg"}], "videos": [],
+     "second_opinion": {"verdict": "Truck", "dog": 0.0, "baby_cry": 0.0, "level_db": -9.0,
+                        "top": [["Truck", 0.51], ["Vehicle", 0.4], ["Engine", 0.22]]}},
+    {"id": "20260518-064502", "audio": "20260518-064502.wav", "barks": 1, "probability": 0,
+     "direction": None, "audio_bark_at": 15.0, "sound_in_video": None, "label": "garbage_truck",
+     "kind": "unknown", "pictures": [], "videos": []},
 ]
-LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": "0.25.0",
+LIKE = {"20260518-173020": {"garbage_truck": 0.86, "washing_machine_done": 0.04}}
+LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": "0.26.0",
         "microphone": STATES["sensor.sound_sentry_microphone"][0],
         "self_test": "found 17/17 barks, 0 false alarms",
         "microphones": [{"id": "main", "name": "", "microphone": STATES["sensor.sound_sentry_microphone"][0],
@@ -89,13 +98,18 @@ MICROPHONES = {
     "found": [{"source": "alsa_input.usb-Array_Microphone-00.analog-stereo", "name": "Array Microphone", "channels": 2},
               {"source": "alsa_input.usb-Webcam_C920-02.analog-stereo", "name": "Webcam C920", "channels": 2}],
     "general": {"volume": 60, "gain_db": 0}, "listening": []}
-SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "washing_machine_done", "gate_squeak", "other"],
+SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "washing_machine_done", "gate_squeak", "garbage_truck",
+                     "neighbours_gate", "other"],
           "other": "other", "catalog": ["Baby cry, infant cry", "Doorbell", "Glass", "Smoke detector, smoke alarm"],
           "names": {}, "languages": ["en", "he", "ru"],
           "training": {"washing_machine_done": {"state": "ready", "accuracy": 0.94, "positives": 11,
                                                 "negatives": 23, "needed": 8, "learning": False},
                        "gate_squeak": {"state": "collecting", "accuracy": None, "positives": 3,
-                                       "negatives": 31, "needed": 8, "learning": False}},
+                                       "negatives": 31, "needed": 8, "learning": False},
+                       "garbage_truck": {"state": "ready", "accuracy": 0.91, "positives": 9,
+                                         "negatives": 25, "needed": 8, "learning": False},
+                       "neighbours_gate": {"state": "collecting", "accuracy": None, "positives": 2,
+                                           "negatives": 32, "needed": 8, "learning": False}},
           "cameras": [{"id": "camera.yard", "name": "Yard"}, {"id": "camera.front_gate", "name": "Front gate"}],
           "default_cameras": ["camera.yard", "camera.front_gate"], "default_video": True,
           "sounds": [
@@ -107,7 +121,11 @@ SOUNDS = {"labels": ["bark", "baby_cry", "doorbell", "washing_machine_done", "ga
               {"id": "washing_machine_done", "name": "Washing machine done", "source": "trained",
                "enabled": True, "classes": [], "threshold": 0.3},
               {"id": "gate_squeak", "name": "Gate squeak", "source": "trained", "enabled": False,
-               "classes": [], "threshold": 0.3}]}
+               "classes": [], "threshold": 0.3},
+              {"id": "garbage_truck", "name": "Garbage truck", "source": "trained", "enabled": True,
+               "classes": [], "threshold": 0.3, "ignore": True},
+              {"id": "neighbours_gate", "name": "Neighbour's gate", "source": "trained", "enabled": True,
+               "classes": [], "threshold": 0.3, "ignore": True}]}
 
 
 # --- pictures: drawn scenes, no real camera frames --------------------------------------
@@ -259,7 +277,7 @@ def dashboard_html() -> str:
             f'<div class="cols">{cols}</div><div class="note">Sample data</div>')
 
 
-def page_html(tab: str = "events", lang: str = "en", help_open: bool = False) -> str:
+def page_html(tab: str = "events", lang: str = "en", help_open: bool = False, ignoring: bool = False) -> str:
     """The App's real page on one of its tabs, with fetch() answered from the invented data."""
     page = PAGE.read_text(encoding="utf-8")
     sounds = dict(SOUNDS)
@@ -277,7 +295,14 @@ const SAMPLE = {{'api/bark': {json.dumps(LIVE)},
   'api/microphones': {json.dumps(MICROPHONES)}}};
 const WAVE = {{seconds: 30, peak_db: -9.5, peaks: Array.from({{length: 240}}, (_, i) =>
   Math.min(1, 0.04 + 0.03 * Math.abs(Math.sin(i * 1.7)) + ([118, 122, 127, 131, 140].some(b => Math.abs(i - b) < 2) ? 0.5 + 0.5 * Math.abs(Math.sin(i)) : 0)))}};
-window.fetch = async url => ({{json: async () => url.includes('wave=1') ? WAVE : SAMPLE[url]}});
+const LIKE = {json.dumps(LIKE)};
+window.fetch = async url => ({{json: async () => url.includes('wave=1') ? WAVE
+  : url.startsWith('api/like') ? {{scores: LIKE[url.split('=')[1]] || {{}}}} : SAMPLE[url]}});
+if ({json.dumps(ignoring)}) addEventListener('load', () => setTimeout(() => {{   // the unnamed noises, "Ignore…" open
+  const pick = document.getElementById('filter');
+  pick.value = 'unknown'; pick.dispatchEvent(new Event('change'));
+  setTimeout(() => [...document.querySelectorAll('.labels button')].find(b => b.textContent.includes('…') && !b.nextElementSibling.querySelector('.suggest')).click(), 600);
+}}, 900));
 try {{ localStorage.setItem('sentry-lang', {json.dumps(lang)}); localStorage.setItem('sentry-tab', {json.dumps(tab)}); }} catch (e) {{}}
 if ({json.dumps(help_open)}) addEventListener('load', () => document.querySelectorAll('section.on details.help').forEach(d => {{ d.open = true; }}));
 const PICS = {json.dumps(pics)};
@@ -337,6 +362,7 @@ def main() -> None:
                                       ("page-live", page_html("live", help_open=True), 1000, dark),
                                       ("page-sounds", page_html("sounds"), 1000, dark),
                                       ("page-status", page_html("status", help_open=True), 1000, dark),
+                                      ("page-ignore", page_html("events", ignoring=True), 1000, dark),
                                       ("page-events-he", page_html("events", "he", help_open=True), 520, dark)):
         src = tmp / f"{name}.html"
         src.write_text(page, encoding="utf-8")

@@ -312,6 +312,10 @@ assert len(asked) == 22                                          # clips are rea
 assert trainer.scores(np.zeros(5)) == {}                         # numbers of another width: no answer
 st = trainer.status()["my_sound"]
 assert st["state"] == "ready" and st["negatives"] == 12 and st["needed"] == 8 and st["learning"] is False
+# which learned sound a clip is most like: the best of its seconds
+not_it = next(c for c, label in labels_now.items() if label != "my_sound")
+assert trainer.like(next(iter(yes)))["my_sound"] > 0.9 and trainer.like(not_it)["my_sound"] < 0.5
+assert trainer.like("no such clip") == {} and "new_one" not in trainer.like(not_it)
 for clip in list(yes)[:5]:
     del labels_now[clip]                                          # labels taken back: too few now
 # ... a sound that was learned stays learned: the head that passed is used, and kept on disk
@@ -790,6 +794,11 @@ st, made = post("/api/sounds", {"action": "add", "name": "Doorbell", "classes": 
 assert st == 200 and made["sound"] == {"id": "doorbell", "name": "Doorbell", "source": "general",
                                        "enabled": True, "classes": ["Doorbell"], "threshold": 0.3,
                                        "cameras": None, "video": None, "names": {}, "ignore": False}, made
+st_g, noise = post("/api/sounds", {"action": "add", "name": "Truck outside", "ignore": True})
+assert st_g == 200 and noise["sound"]["ignore"] is True and noise["sound"]["source"] == "trained", noise
+assert post("/api/sounds", {"action": "remove", "id": noise["sound"]["id"]})[0] == 200
+assert json.loads(get("/api/like?id=20260101-110000")[2]) == {"scores": {}}      # nothing learned: nothing to offer
+assert json.loads(get("/api/like?id=../../etc/passwd")[2]) == {"scores": {}}
 st_i, ign = post("/api/sounds", {"action": "update", "id": "doorbell", "ignore": True})
 assert st_i == 200 and ign["sound"]["ignore"] is True
 assert post("/api/sounds", {"action": "update", "id": "doorbell", "ignore": False})[1]["sound"]["ignore"] is False
