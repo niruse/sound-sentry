@@ -74,7 +74,7 @@ EVENTS = [
      "second_opinion": {"verdict": "Beep, bleep", "dog": 0.0, "baby_cry": 0.0, "level_db": -18.0,
                         "top": [["Beep, bleep", 0.44], ["Microwave oven", 0.21], ["Alarm clock", 0.12]]}},
 ]
-LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": "0.24.0",
+LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": "0.25.0",
         "microphone": STATES["sensor.sound_sentry_microphone"][0],
         "self_test": "found 17/17 barks, 0 false alarms",
         "microphones": [{"id": "main", "name": "", "microphone": STATES["sensor.sound_sentry_microphone"][0],
@@ -282,13 +282,13 @@ try {{ localStorage.setItem('sentry-lang', {json.dumps(lang)}); localStorage.set
 if ({json.dumps(help_open)}) addEventListener('load', () => document.querySelectorAll('section.on details.help').forEach(d => {{ d.open = true; }}));
 const PICS = {json.dumps(pics)};
 setInterval(() => {{                       // drawn pictures instead of camera files
-  document.querySelectorAll('figure img, figure video').forEach(m => {{
+  document.querySelectorAll('.stage img, .stage video').forEach(m => {{
     if (m.dataset.done) return;
     const img = document.createElement('img');
     img.dataset.done = 1;
     img.src = PICS[m.getAttribute('src').includes('gate') ? 'gate' : 'yard'];
     const wrap = document.createElement('div');
-    wrap.style.position = 'relative';
+    wrap.style.cssText = 'position:relative;height:100%';
     wrap.append(img);
     if (m.tagName === 'VIDEO') {{
       const play = document.createElement('div');

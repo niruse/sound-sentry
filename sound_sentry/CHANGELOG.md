@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.25.0
+- **An event's pictures and videos in one row.** Each camera's picture and video were
+  stacked one under the other, so an event with two cameras was four frames tall. Now an
+  event shows one camera at a time, its picture and its video side by side; the other
+  cameras are a tap on their name, or a swipe, away. A tap on the picture shows it large.
+- **Pages.** The events are shown ten to a page and the sounds eight to a page, with
+  Previous and Next under the list.
+
 ## 0.24.0
 - **`keep_labelled`**: how many labelled sound clips are kept of each label. Labelled
   clips are never removed with the old events, because the App learns from them, so they

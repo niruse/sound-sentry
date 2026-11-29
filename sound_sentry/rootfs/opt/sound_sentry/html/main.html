@@ -46,10 +46,22 @@
   details.help { margin-bottom:12px; border:1px dashed var(--line); border-radius:12px; padding:8px 12px; }
   details.help summary { cursor:pointer; color:var(--accent); font-size:14px; }
   details.help div { white-space:pre-line; color:var(--muted); font-size:13.5px; margin-top:8px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px; margin-top:10px; }
-  figure { margin:0; }
-  figure img, figure video { width:100%; border-radius:10px; display:block; background:#000; }
-  figcaption { font-size:12px; color:var(--muted); margin-top:4px; }
+  .stage { display:grid; gap:6px; margin-top:10px; touch-action:pan-y; }
+  .stage.two { grid-template-columns:1fr 1fr; }
+  .pane { position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:#000; }
+  .pane img, .pane video { width:100%; height:100%; object-fit:contain; display:block; }
+  .pane img { cursor:zoom-in; }
+  .pane .tag { position:absolute; top:6px; inset-inline-start:6px; font-size:11px; padding:1px 8px; border-radius:999px;
+               background:rgba(0,0,0,.6); color:#fff; pointer-events:none; }
+  .viewer .count { font-size:12px; color:var(--muted); margin-inline-start:auto; align-self:center; white-space:nowrap; }
+  .zoom { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center;
+          background:rgba(0,0,0,.92); cursor:zoom-out; }
+  .zoom img { max-width:100%; max-height:100%; }
+  .tabs { display:flex; gap:6px; overflow-x:auto; margin-top:8px; }
+  .tabs button { flex:0 0 auto; font:inherit; font-size:13px; padding:5px 12px; border-radius:999px; cursor:pointer;
+                 border:1px solid var(--line); background:transparent; color:var(--text); }
+  .tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .pager { display:flex; justify-content:center; align-items:center; gap:12px; margin:6px 0 12px; }
   .empty { text-align:center; color:var(--muted); padding:26px 10px; }
   .labels { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px;
             padding-top:10px; border-top:1px solid var(--line); }
@@ -166,6 +178,7 @@
       mic:'Microphone', level:'Input level', quiet:'very quiet', selftest:'Self-test', notConnected:'not connected', work:'Bark model, per 80 ms of sound',
       threshold:'Threshold', probNow:'Bark probability now',
       noEvents:'No events yet. They appear here with their sound, pictures and videos.',
+      pagePrev:'Previous', pageNext:'Next', pageOf:(a, b) => `Page ${a} of ${b}`,
       sure:'sure', direction:'direction', barks:'barks', whatWasIt:'What was it?', other:'Something else',
       noClip:'No sound clip for this event.',
       barkAt:(s) => `The moment it reacted to is ${s} s into the clip. The clip is played louder than it was recorded.`,
@@ -208,6 +221,7 @@
       mic:'מיקרופון', level:'עוצמת קלט', quiet:'שקט מאוד', selftest:'בדיקה עצמית', notConnected:'לא מחובר', work:'מודל הנביחה, לכל 80 אלפיות שנייה',
       threshold:'סף', probNow:'הסתברות לנביחה כרגע',
       noEvents:'אין עדיין אירועים. הם יופיעו כאן עם ההקלטה, התמונות והסרטונים.',
+      pagePrev:'הקודם', pageNext:'הבא', pageOf:(a, b) => `עמוד ${a} מתוך ${b}`,
       sure:'ודאות', direction:'כיוון', barks:'נביחות', whatWasIt:'מה זה היה?', other:'משהו אחר',
       noClip:'אין הקלטת קול לאירוע הזה.',
       barkAt:(s) => `הרגע שזוהה נמצא ${s} שניות מתחילת ההקלטה. הקליפ מנוגן חזק יותר ממה שהוקלט.`,
@@ -250,6 +264,7 @@
       mic:'Микрофон', level:'Уровень входа', quiet:'очень тихо', selftest:'Самопроверка', notConnected:'не подключён', work:'Модель лая, на 80 мс звука',
       threshold:'Порог', probNow:'Вероятность лая сейчас',
       noEvents:'Событий пока нет. Они появятся здесь со звуком, снимками и видео.',
+      pagePrev:'Назад', pageNext:'Далее', pageOf:(a, b) => `Страница ${a} из ${b}`,
       sure:'уверенность', direction:'направление', barks:'лай', whatWasIt:'Что это было?', other:'Что-то другое',
       noClip:'У этого события нет записи звука.',
       barkAt:(s) => `Момент срабатывания — на ${s}-й секунде записи. Запись воспроизводится громче, чем была записана.`,
@@ -549,17 +564,97 @@
   // alone - redrawing it would stop its player and move the page - so a change of label
   // replaces only the row of label buttons, and a new event is slipped in at its place.
   const cards = new Map();
+  // A long list is shown a page at a time: the events and the sounds.
+  const PAGE = {events: 10, sounds: 8}, pageNow = {events: 0, sounds: 0};
+  function pager(kind, total, redraw) {
+    const pages = Math.max(1, Math.ceil(total / PAGE[kind]));
+    pageNow[kind] = Math.min(pageNow[kind], pages - 1);
+    if (pages < 2) return null;
+    const row = el('div', 'pager');
+    const go = (text, to) => {
+      const b = el('button', 'btn', text); b.type = 'button'; b.disabled = to < 0 || to >= pages;
+      b.addEventListener('click', () => { pageNow[kind] = to; redraw(); $(kind).scrollIntoView({block: 'start'}); });
+      return b;
+    };
+    row.append(go(t('pagePrev'), pageNow[kind] - 1), el('span', 'muted', t('pageOf', pageNow[kind] + 1, pages)),
+               go(t('pageNext'), pageNow[kind] + 1));
+    return row;
+  }
+  const onPage = (kind, list) => list.slice(pageNow[kind] * PAGE[kind], (pageNow[kind] + 1) * PAGE[kind]);
+  // One camera at a time, its picture and its video side by side, so an event is one row
+  // tall however many cameras it has. The other cameras are a tap or a swipe away; a tap
+  // on the picture shows it large.
+  function viewer(ev) {
+    const by = new Map();
+    for (const p of ev.pictures || []) by.set(p.camera, {camera: p.camera, at: p.at, picture: p.file});
+    for (const v of ev.videos || []) by.set(v.camera, {...(by.get(v.camera) || {camera: v.camera, at: v.at}), video: v.file});
+    const cams = [...by.values()];
+    if (!cams.length) return null;
+    const box = el('div', 'viewer'), stage = el('div', 'stage'), tabs = el('div', 'tabs');
+    const show = i => {
+      const c = cams[now = (i + cams.length) % cams.length];
+      const panes = [];
+      if (c.picture) {
+        const m = el('img'); m.loading = 'lazy'; m.alt = camName(c.camera); m.src = 'media/' + c.picture;
+        m.addEventListener('click', () => {
+          const big = el('div', 'zoom'), full = el('img'); full.src = m.src; full.alt = m.alt;
+          big.append(full);
+          big.addEventListener('click', () => big.remove());
+          document.body.append(big);
+        });
+        panes.push(m);
+      }
+      if (c.video) {
+        const m = el('video'); m.controls = true; m.playsInline = true; m.preload = c.picture ? 'none' : 'metadata';
+        if (c.picture) m.poster = 'media/' + c.picture;
+        m.src = 'media/' + c.video;
+        panes.push(m);
+      }
+      stage.className = 'stage' + (panes.length > 1 ? ' two' : '');
+      stage.replaceChildren(...panes.map(m => { const p = el('div', 'pane'); p.append(m); return p; }));
+      stage.firstChild.append(el('span', 'tag', camName(c.camera) + ' · ' + clock(c.at)));
+      [...tabs.querySelectorAll('button')].forEach((b, k) => b.classList.toggle('on', k === now));
+      count.textContent = (now + 1) + ' / ' + cams.length;
+    };
+    let now = 0, from = null;
+    const count = el('span', 'count'); count.dir = 'ltr';
+    cams.forEach((c, i) => {
+      const b = el('button', '', camName(c.camera)); b.type = 'button';
+      b.addEventListener('click', () => show(i));
+      tabs.append(b);
+    });
+    tabs.append(count);
+    // a swipe across the frame goes to the next camera (not one that starts on a video:
+    // there a sideways drag moves through the video)
+    stage.addEventListener('touchstart', e => {
+      from = e.target.tagName === 'VIDEO' ? null : [e.touches[0].clientX, e.touches[0].clientY];
+    }, {passive: true});
+    stage.addEventListener('touchend', e => {
+      if (!from || cams.length < 2) return;
+      const dx = e.changedTouches[0].clientX - from[0], dy = e.changedTouches[0].clientY - from[1];
+      from = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > 2 * Math.abs(dy)) show(now + (dx < 0 ? 1 : -1));
+    }, {passive: true});
+    box.append(stage);
+    if (cams.length > 1) box.append(tabs);
+    show(0);
+    return box;
+  }
   function renderEvents(force) {
-    const key = JSON.stringify([current, labels, lang, filter]);
+    const key = JSON.stringify([current, labels, lang, filter, pageNow.events]);
     if (!force && key === shown) return;      // nothing new
     shown = key;
     const box = $('events');
     counts();
     // bypassed events are kept apart: only their own filter (and a label's) shows them
-    const list = current.filter(e => filter === 'bypassed' ? !!e.bypassed
+    const every = current.filter(e => filter === 'bypassed' ? !!e.bypassed
       : filter === 'all' ? !e.bypassed : filter === 'none' ? (!e.label && !e.bypassed) : e.label === filter);
     const empty = box.querySelector('.empty');
     if (empty) empty.remove();
+    const turned = box.querySelector('.pager');
+    if (turned) turned.remove();
+    const turn = pager('events', every.length, () => renderEvents(true));
+    const list = onPage('events', every);
     const wanted = new Set(list.map(e => e.id));
     for (const [id, c] of cards) if (!wanted.has(id)) { c.node.remove(); cards.delete(id); }
     if (!list.length) { box.append(el('div', 'card empty', t('noEvents'))); return; }
@@ -580,6 +675,7 @@
       }
       before = c.node;
     }
+    if (turn) box.append(turn);
   }
   // ---- the wave of a clip -------------------------------------------------------------------
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -716,20 +812,8 @@
       } else {
         card.append(el('div', 'muted', t('noClip')));
       }
-      const media = [...ev.videos.map(v => ['video', v]), ...ev.pictures.map(p => ['img', p])];
-      if (media.length) {
-        const grid = el('div', 'grid');
-        for (const [tag, item] of media) {
-          const fig = el('figure');
-          const m = el(tag);
-          m.src = 'media/' + item.file;
-          if (tag === 'video') { m.controls = true; m.preload = 'metadata'; }
-          else { m.loading = 'lazy'; m.alt = camName(item.camera); }
-          fig.append(m, el('figcaption', '', camName(item.camera) + ' · ' + clock(item.at)));
-          grid.append(fig);
-        }
-        card.append(grid);
-      }
+      const seen = viewer(ev);
+      if (seen) card.append(seen);
       card.append(labelRow(ev));
       return card;
     }
@@ -738,7 +822,7 @@
     try { current = await (await fetch('api/events')).json(); } catch (e) { return; }
     renderEvents(false);
   }
-  $('filter').addEventListener('change', e => { filter = e.target.value; renderEvents(true); });
+  $('filter').addEventListener('change', e => { filter = e.target.value; pageNow.events = 0; renderEvents(true); });
   $('record').addEventListener('click', async () => {
     const b = $('record');
     b.disabled = true; b.textContent = t('recording');
@@ -752,7 +836,8 @@
   function renderSounds() {
     const box = $('sounds');
     box.replaceChildren();
-    for (const s of sounds) {
+    const turn = pager('sounds', sounds.length, renderSounds);
+    for (const s of onPage('sounds', sounds)) {
       const row = el('div', 'sound');
       row.append(el('span', 'name', soundName(s)));
       row.append(el('span', 'muted src', {original: t('srcOriginal'), general: t('srcGeneral'), trained: t('srcTrained')}[s.source] +
@@ -813,6 +898,7 @@
       row.append(cameraRow(s));
       box.append(row);
     }
+    if (turn) box.append(turn);
     $('new-name').placeholder = t('search');
   }
   // The catalog as a list that opens under the box and narrows as you type. (A native
