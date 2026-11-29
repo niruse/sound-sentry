@@ -1,5 +1,5 @@
 name: Sound Sentry
-version: "0.19.0"
+version: "0.20.0"
 slug: sound_sentry
 description: >-
   Listens to a microphone and tells Home Assistant what it hears: a dog barking, a baby
@@ -28,7 +28,6 @@ map:
   - share:rw
   - media:rw
 options:
-  device: ""
   microphones: []
   microphone_volume: 0
   gain_db: 0
@@ -51,9 +50,8 @@ options:
   languages:
     - en
 schema:
-  device: str?
   microphones:
-    - name: str
+    - name: str?
       device: str?
       volume: int(0,150)?
       gain_db: int(0,40)?

@@ -20,9 +20,12 @@ grew out of; until version 0.11 the App itself was called Woofalytics.
 2. Start the App. Its log lists the microphones it sees and which one it uses. With
    no microphone it waits and checks again every 30 seconds; nothing has to be
    restarted after plugging one in.
-3. Several microphones connected and you want one of them? Put part of its name (as
-   the log shows it) in the `device` option. To listen to several at once, see
-   [Several microphones](#several-microphones).
+3. Several microphones connected? All of them are listened to. To choose which, or to
+   name them, see [Several microphones](#several-microphones).
+
+The "Audio" card that Home Assistant shows under the options (audio input, audio output)
+is Home Assistant's, shown for every App that uses sound. Leave both on "Default": the App
+chooses its microphones by itself and plays nothing.
 
 Runs on 64-bit machines (`aarch64`: Raspberry Pi 4/5, Home Assistant Green/Yellow,
 ODROID; `amd64`: Intel/AMD PCs and VMs). 32-bit systems are not supported — PyTorch
@@ -77,8 +80,10 @@ What that means for this App:
   crying baby was confirmed as a bark once the confirmation was loosened to 2 windows.
 
 ## Several microphones
-Leave `microphones` empty and the App listens to one microphone. To listen to several at
-once, list them:
+Leave `microphones` empty and the App listens to every microphone that is connected when
+it starts (after plugging another one in, restart the App). One microphone is simply
+listened to; several each get a name made from the device's name. To choose which ones,
+or to name them, list them - one row or several:
 
 ```yaml
 microphones:
@@ -86,7 +91,7 @@ microphones:
     device: usb-Andrea          # a part of the microphone's name, as the log shows it
   - name: Nursery
     device: usb-Generic
-    gain_db: 10                 # optional, as are volume and cameras
+    gain_db: 10                 # optional, as are name, volume and cameras
     cameras:
       - camera.nursery
 ```
@@ -102,8 +107,9 @@ microphones:
 - A microphone takes only a device that matches its `device` and that no other
   microphone in the list has taken. One that is not plugged in shows "not connected"
   and is looked for again every 30 seconds.
-- With a list, the single-microphone options `device`, `microphone_volume` and `gain_db`
-  are not used.
+- `microphone_volume` and `gain_db` in the options are for every microphone. A row's own
+  `volume` or `gain_db` replaces them for that microphone (empty or 0: the general one).
+- A row without a `name` is called by its `device`.
 - Every microphone costs about as much processor as the first - a few percent of one
   core on a Raspberry Pi 5. The Status tab shows the time the bark model takes for each.
 
@@ -302,9 +308,8 @@ not fill the disk.
   read the files. Lower `keep_events` to keep less.
 
 ## Options
-- `device`: part of the microphone's name to use. Empty (default): the first
-  microphone found.
-- `microphone_volume`, `gain_db`: see "How loud the microphone is".
+- `microphones`: see "Several microphones". Empty (default): every microphone found.
+- `microphone_volume`, `gain_db`: for every microphone; see "How loud the microphone is".
 - `second_opinion`: see "A second opinion".
 - `unknown_noise_per_day`: see "Teaching it your sounds".
 - `languages`: the languages of the App's page - `en`, `he`, `ru`; English alone by

@@ -1813,7 +1813,7 @@ def main() -> None:
     except Exception:  # noqa: BLE001
         pass
     global MICS, GONE_MICS  # noqa: PLW0603 - read by MQTT's announce and the page
-    MICS = mic_list(opts)
+    MICS = mic_list(opts, list(real_sources()))
     remembered = Path("/data/microphones.json")
     try:
         GONE_MICS = gone_topics([str(i) for i in json.loads(remembered.read_text())], MICS)
@@ -1824,7 +1824,8 @@ def main() -> None:
     except OSError:
         pass
     if MICS[0]["listed"]:
-        LOG.info("Microphones listed: %s", [f"{m['name']} ('{m['device']}')" for m in MICS])
+        LOG.info("Microphones%s: %s", " listed" if opts.get("microphones") else " (all that were found)",
+                 [f"{m['name']} ('{m['device']}')" for m in MICS])
     det = Detector()
     mqtt = Mqtt()
     Page.mqtt = mqtt

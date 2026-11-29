@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.0
+- **One place for microphones.** The separate `device` option is gone: the `microphones`
+  list is where a microphone is chosen, with one row or several, and a row needs no name.
+  **If you had `device` set, add a row with it.**
+- **An empty list means every microphone.** With several connected and none listed, all
+  are listened to, each named after its device. One microphone works as before.
+- **`microphone_volume` and `gain_db` are for all microphones**, listed or not; a row's own
+  `volume` / `gain_db` replaces them for that microphone.
+
 ## 0.19.0
 - **"Almost a bark" events.** When the bark model gets most of the way to the threshold
   but no bark is confirmed, the moment is saved as an event with its sound, the highest

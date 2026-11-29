@@ -50,12 +50,30 @@ assert mics_mod.mic_list({})[0]["device"] == "" and mics_mod.mic_list({"micropho
 many = mics_mod.mic_list({"device": "ignored", "microphones": [
     {"name": "Back Yard", "device": "Andrea", "cameras": ["camera.Yard", " "]},
     {"name": "back-yard", "device": "x"},                 # the same id again: skipped
-    {"name": "  "}, "nonsense", {"name": "main"},          # no name; not an entry; the reserved id
+    {"name": "  "}, "nonsense", {"name": "main"},          # named by its place; not an entry; the reserved id
     {"name": "Nursery", "device": "generic", "volume": 300, "gain_db": "12", "cameras": []}]})
 assert [(x["id"], x["name"], x["device"], x["first"], x["listed"]) for x in many] == [
-    ("back_yard", "Back Yard", "Andrea", True, True), ("nursery", "Nursery", "generic", False, True)], many
-assert many[0]["cameras"] == ["camera.yard"] and many[1]["cameras"] is None
-assert many[1]["volume"] == 150 and many[1]["gain_db"] == 12 and many[0]["volume"] == 0
+    ("back_yard", "Back Yard", "Andrea", True, True), ("microphone_3", "Microphone 3", "", False, True),
+    ("nursery", "Nursery", "generic", False, True)], many
+assert many[0]["cameras"] == ["camera.yard"] and many[2]["cameras"] is None
+assert many[2]["volume"] == 150 and many[2]["gain_db"] == 12 and many[0]["volume"] == 0
+many = [many[0], many[2]]            # the two named ones, for the tests below
+# the volume and the gain are for every microphone; a row's own replace them; a row needs no name
+both = mics_mod.mic_list({"microphone_volume": 60, "gain_db": 6, "microphones": [
+    {"device": "usb-Andrea"}, {"name": "Nursery", "volume": 90, "gain_db": 0}]})
+assert [(x["name"], x["device"], x["volume"], x["gain_db"]) for x in both] == [
+    ("usb-Andrea", "usb-Andrea", 60, 6), ("Nursery", "", 90, 6)], both
+# no list: every microphone found. One is the plain "main"; several are named by their devices
+A, G = "alsa_input.usb-Andrea_Comm_USB-SA-00.analog-stereo", "alsa_input.usb-Generic_USB_Audio-00.mono-fallback"
+assert mics_mod.short_name(A) == "Andrea Comm USB-SA" and mics_mod.short_name("") == "Microphone"
+assert mics_mod.mic_list({"microphone_volume": 60}, [A]) == [
+    {"id": "main", "name": "", "device": "", "volume": 60, "gain_db": 0, "cameras": None, "listed": False, "first": True}]
+found = mics_mod.mic_list({"microphone_volume": 60}, [A, G, G])
+assert [(x["id"], x["name"], x["device"], x["volume"], x["first"], x["listed"]) for x in found] == [
+    ("andrea_comm_usb_sa", "Andrea Comm USB-SA", A, 60, True, True),
+    ("generic_usb_audio", "Generic USB Audio", G, 60, False, True),
+    ("generic_usb_audio_3", "Generic USB Audio 3", G, 60, False, True)], found
+assert mics_mod.mic_list({"microphones": [{"name": "Yard"}]}, [A, G])[0]["id"] == "yard"       # a list wins
 assert mics_mod.slug("  Salon / Front-Door #2 ") == "salon_front_door_2" and mics_mod.slug("!!") == ""
 # a listed microphone takes only a free source that matches it
 claims = mics_mod.Claims()

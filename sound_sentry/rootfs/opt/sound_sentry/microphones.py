@@ -1,8 +1,9 @@
 """Several microphones: who they are, which source each one gets, how each is read.
 
-With the `microphones` option empty the App listens to one microphone the way it
-always did. With microphones listed, each gets a listener of its own, a name that
-is written into its events, and its own sensors in Home Assistant.
+With the `microphones` option empty the App listens to every microphone there is:
+to one the plain way, as it always did. Several - found or listed - each get a
+listener of their own, a name that is written into their events, and their own
+sensors in Home Assistant.
 
 No Home Assistant and no model here. The tests load this module alone.
 """
@@ -28,32 +29,62 @@ def _int(value: Any, low: int, high: int) -> int:
         return low
 
 
-def mic_list(opts: dict) -> list[dict[str, Any]]:
+def short_name(source: str) -> str:
+    """A source's name as people would say it:
+    "alsa_input.usb-Generic_USB_Audio-00.analog-stereo" -> "Generic USB Audio"."""
+    part = str(source).split(".")
+    text = part[1] if len(part) > 1 else part[0]
+    text = re.sub(r"^(usb|pci|platform)-", "", text)
+    text = re.sub(r"-\d+$", "", text)
+    return re.sub(r"[_\s]+", " ", text).strip()[:32] or "Microphone"
+
+
+def mic_list(opts: dict, sources: list[str] | None = None) -> list[dict[str, Any]]:
     """The microphones to listen to, from the options.
+
+    `microphone_volume` and `gain_db` are for every microphone; a row of `microphones`
+    may give its own `volume` / `gain_db` instead (empty or 0: the general one).
+    `microphones` empty means every microphone there is: `sources` are the ones found
+    at start. One (or none yet) is listened to the plain way, as "main"; several each
+    get a name made from the device's.
 
     Each: id, name, device (part of the source's name; "" = any), volume (0 =
     leave it), gain_db, cameras (None = the usual ones), listed (False for the
-    one implied microphone), first (its values also go to the App's own sensors).
-    Entries without a usable name, or with a name already taken, are skipped.
+    one plain microphone), first (its values also go to the App's own sensors).
+    A row without a name is named after its device; a name already taken is skipped.
     """
+    volume_all = _int(opts.get("microphone_volume"), 0, 150)
+    gain_all = _int(opts.get("gain_db"), 0, 40)
     mics: list[dict[str, Any]] = []
-    for entry in opts.get("microphones") or []:
-        if not isinstance(entry, dict):
-            continue
-        name = str(entry.get("name") or "").strip()
+
+    def add(name: str, device: str, volume: int, gain: int, cams: list[str] | None) -> None:
         ident = slug(name)
         if not ident or ident == MAIN or any(m["id"] == ident for m in mics):
-            continue
+            return
+        mics.append({"id": ident, "name": name, "device": device, "volume": volume or volume_all,
+                     "gain_db": gain or gain_all, "cameras": cams or None,
+                     "listed": True, "first": not mics})
+
+    rows = [e for e in opts.get("microphones") or [] if isinstance(e, dict)]
+    for number, entry in enumerate(rows, 1):
+        device = str(entry.get("device") or "").strip()
+        name = str(entry.get("name") or "").strip() or device or f"Microphone {number}"
         cams = entry.get("cameras")
         cams = [str(c).strip().lower() for c in cams if str(c).strip()] if isinstance(cams, list) else None
-        mics.append({"id": ident, "name": name, "device": str(entry.get("device") or "").strip(),
-                     "volume": _int(entry.get("volume"), 0, 150), "gain_db": _int(entry.get("gain_db"), 0, 40),
-                     "cameras": cams or None, "listed": True, "first": not mics})
+        add(name, device, _int(entry.get("volume"), 0, 150), _int(entry.get("gain_db"), 0, 40), cams)
     if mics:
         return mics
+    found = [str(s) for s in sources or []]
+    if len(found) > 1 and not str(opts.get("device") or "").strip():
+        for number, source in enumerate(found, 1):
+            before = len(mics)
+            add(short_name(source), source, 0, 0, None)
+            if len(mics) == before:                     # two devices of one kind
+                add(f"{short_name(source)[:28]} {number}", source, 0, 0, None)
+        if mics:
+            return mics
     return [{"id": MAIN, "name": "", "device": str(opts.get("device") or "").strip(),
-             "volume": _int(opts.get("microphone_volume"), 0, 150),
-             "gain_db": _int(opts.get("gain_db"), 0, 40),
+             "volume": volume_all, "gain_db": gain_all,
              "cameras": None, "listed": False, "first": True}]
 
 

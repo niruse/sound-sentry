@@ -1,28 +1,24 @@
 configuration:
-  device:
-    name: Microphone
-    description: >-
-      Part of the microphone's name, as the log shows it. Leave empty to use the
-      first microphone found.
   microphones:
-    name: Several microphones
+    name: Microphones
     description: >-
-      Leave empty to listen to one microphone. To listen to several, list each with a
-      name (it is written into its events and names its sensors) and device - a part of
-      the microphone's name as the log shows it. Optional per microphone: volume,
-      gain_db, and cameras (the cameras for what this microphone hears). With a list,
-      the options Microphone, Microphone volume and Extra gain above are not used.
+      Leave empty to listen to every microphone that is connected. To choose, add one
+      row or several: device is a part of the microphone's name as the log shows it,
+      name is what its events and sensors are called (empty: the device). Optional per
+      microphone: volume and gain_db, when it needs other values than the two options
+      below, and cameras (the cameras for what this microphone hears).
   microphone_volume:
-    name: Microphone volume (%)
+    name: Microphone volume (%), all microphones
     description: >-
-      0 (the default) leaves the microphone's input volume as it is. Any other value
-      sets it at start and unmutes it. Raising it raises the noise too: listen to a
-      clip after changing it.
+      0 (the default) leaves the input volume as it is. Any other value sets it at
+      start and unmutes it. For every microphone, unless its row above has a volume of
+      its own. Raising it raises the noise too: listen to a clip after changing it.
   gain_db:
-    name: Extra gain (dB)
+    name: Extra gain (dB), all microphones
     description: >-
       Amplifies the sound in software, for a microphone that stays quiet even at full
-      volume. 20 dB is ten times louder. It raises the noise as well.
+      volume. 20 dB is ten times louder. It raises the noise as well. For every
+      microphone, unless its row above has a gain_db of its own.
   languages:
     name: Page languages
     description: >-
