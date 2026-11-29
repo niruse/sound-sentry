@@ -13,46 +13,34 @@ choose, so you can hear and see the moment together.
   - the **dog bark**, detected by the original Woofalytics model;
   - any of the **521 sounds of a general model** (YAMNet): baby crying, door bell,
     breaking glass, smoke alarm, speech… pick from a searchable list, no training;
-  - a **sound of your own**, by any name in any language, learned from your labels.
+  - a **sound of your own**, by any name in any language, learned from your labels. It
+    can have a name in each of the page's languages.
 - **You teach it.** Every event has a button per sound to say what it really was, and
   **Another sound…** to label it with anything else. With 8 clips of your sound and 8 of
   other things the App learns it by itself, checks itself, and starts listening for it —
   on your machine, in seconds.
 - **Collecting examples**: **Record now** keeps the last seconds as an event, and a loud
   sound that nothing recognised is kept too, so you can label it.
+- **Missed barks are not lost**: when the bark model gets most of the way to its threshold
+  without confirming a bark, the moment is kept as an **almost a bark** event - without a
+  notification - so you can hear it, label it, and see what a lower threshold or a louder
+  microphone would have caught.
 - **Cameras**: at each event a picture, and optionally a video with the microphone's
   sound in it, from the cameras you choose — per sound, or per microphone.
 - **Home Assistant entities** over MQTT: a sensor for every sound that is switched on,
   one event entity that fires with the sound's name, the last picture, the input level,
   and a "second opinion" of the general model on each event.
-- **Several microphones** at once, each with a name, its own sensors and its own cameras.
-- **Its own page** in Hebrew, English and Russian: live level, events with their sound
-  (played louder than recorded, so quiet clips can be heard), pictures and videos, the
-  list of sounds, and status.
+- **Several microphones** at once: every connected microphone is listened to, or the ones
+  you tick on the App's page, each with a name, its own sensors and its own cameras.
+- **Its own page**: live level, events with their sound (played louder than recorded, so
+  quiet clips can be heard), pictures and videos, the list of sounds, the microphones, and
+  status. In English, and in Hebrew and Russian when you add them in the `languages` option.
 - **Private**: everything runs and stays on your machine, and the page is reachable only
   through Home Assistant.
-- **Light**: a few percent of one core on a Raspberry Pi 5, about 250 MB of memory.
+- **Light**: a few percent of one core on a Raspberry Pi 5, about 330 MB of memory.
 - Works with any microphone Home Assistant's audio service sees, on 64-bit machines
   (Raspberry Pi 4/5, Home Assistant Green/Yellow, Intel/AMD). With a 2-microphone array it
   also gives the bark's direction.
-
-Sound Sentry grew out of [Woofalytics](https://github.com/mdoulaty/woofalytics) by
-@mdoulaty (MIT) and was called Woofalytics until version 0.11. His bark model and its
-detection logic are still what detects barks here.
-
-## The microphone
-The original project used the two-microphone **Andrea PureAudio USB array**, because it
-needs no driver on a Raspberry Pi; this App was tried with the same one, and it gives the
-bark's direction. Any microphone Home Assistant sees works for detection. The original
-author's own explanation, and what it means here, is in
-[the App's docs](sound_sentry/DOCS.md#the-microphone).
-
-![Andrea PureAudio USB array microphone](https://andreaelectronics.com/wp-content/uploads/2020/09/Andrea-PureAudio-New-USB-Array-Microphone-1024x424-1.jpg)
-
-## The original project
-The bark detector is [Woofalytics](https://github.com/mdoulaty/woofalytics) by @mdoulaty. A
-copy of its README, with its pictures and its MIT license, is kept unchanged in
-[docs/original](docs/original/README.md), so its explanations stay available here.
 
 ## Install
 1. Settings → Apps → App store → ⋮ → Repositories → add
@@ -61,13 +49,35 @@ copy of its README, with its pictures and its MIT license, is kept unchanged in
 3. Open its page (**Open web UI**). Barks are detected at once; other sounds are added on
    the **Sounds** tab.
 
-The Home Assistant entities need an MQTT broker (for example the Mosquitto App). Cameras,
-several microphones and every other option are explained in
-[the App's docs](sound_sentry/DOCS.md).
+The Home Assistant entities need an MQTT broker (for example the Mosquitto App).
+
+What is set where:
+
+| Where | What |
+|---|---|
+| The App's page, **Sounds** tab | which sounds are listened for, their cameras, your own sounds and their names |
+| The App's page, **Status** tab | which microphones are listened to, and each one's name, volume, gain and cameras |
+| The App's options (**Configuration**) | the general microphone volume and gain, the bark threshold, the usual cameras, how long clips are, how many events are kept, the page's languages |
+
+The "Audio" card that Home Assistant shows under the options is Home Assistant's own; leave
+it on "Default". Every option is explained in [the App's docs](sound_sentry/DOCS.md).
 
 **Coming from Woofalytics?** Install Sound Sentry from this repository and remove
 Woofalytics; the events you kept and your labels move over at the first start. See the
 [changelog](sound_sentry/CHANGELOG.md).
+
+## The microphone
+Any microphone Home Assistant's audio service sees works for detection. The original
+project used the two-microphone **Andrea PureAudio USB array**, because it needs no driver
+on a Raspberry Pi; this App was tried with the same one, and it also gives the bark's
+direction. More in [the App's docs](sound_sentry/DOCS.md#the-microphone).
+
+![Andrea PureAudio USB array microphone](https://andreaelectronics.com/wp-content/uploads/2020/09/Andrea-PureAudio-New-USB-Array-Microphone-1024x424-1.jpg)
+
+**Check how loud it hears.** The bark model was trained on loud sound, and a quiet
+microphone is the usual reason for a missed bark. On the **Live** tab a bark near the
+microphone should reach about -10 dB. If it stays far below, raise `microphone_volume` in
+the options in steps, and listen to a clip after each one: the noise rises with the sound.
 
 ## Adding and teaching sounds
 
@@ -76,7 +86,8 @@ Woofalytics; the events you kept and your labels move over at the first start. S
 | A sound the general model knows (baby crying, door bell, glass…) | **Sounds** tab → tap the box, search, tap the sound. It is listened for from then on. |
 | A sound of your own | **Sounds** tab → type any name → *Add as a sound of my own*. Then label events with it. |
 | To say what an event was | On the event: tap the sound's button, or **Another sound…** for one that is not in your list yet. |
-| Examples of a sound | **Record now** right after it happens; loud unrecognised sounds are kept by themselves. |
+| Examples of a sound | **Record now** right after it happens; loud unrecognised sounds and "almost a bark" moments are kept by themselves. |
+| A name for your sound in another language | **Sounds** tab → the boxes under the sound (shown when the page has more than one language). |
 | To see how the learning stands | **Sounds** tab: how many clips, how well it did in its own check, and **Learn now**. |
 
 A sound of your own is used only after it was right about at least 75% of the clips held
@@ -86,7 +97,8 @@ back in its own check; until then it stays a label. More about it in
 ## The App's page
 
 Open it with **Open web UI** (or from the sidebar). It has four tabs, each opening with a
-short "What am I looking at?" explanation, in Hebrew, English or Russian.
+short "What am I looking at?" explanation. The page is in English; add `he` and/or `ru` to
+the `languages` option and it gets a language chooser with Hebrew and Russian.
 
 ### Live
 How sure the bark model is right now against its threshold, and how loud the microphone
@@ -121,7 +133,8 @@ and cameras of its own. With none ticked, all of them are listened to.
 ![The Status tab](examples/images/page-status.png)
 
 ### In Hebrew (and on a phone)
-The same page, right to left, with the sounds' names translated.
+The same page, right to left, with the sounds' names translated (with `he` in the
+`languages` option).
 
 <img src="examples/images/page-events-he.png" alt="The Events tab in Hebrew" width="380">
 
@@ -151,6 +164,8 @@ the one event entity (smoke alarm, glass, door bell), and a sound of your own on
 ## How it decides, in short
 - **Bark**: sound is scored in 80 ms windows; a bark is confirmed when 3 of the last 5
   windows pass the threshold (0.88), then rate-limited to 4 events a minute.
+- **Almost a bark**: a window over about two thirds of the threshold with no bark confirmed
+  in the next second is kept as an event of its own - no notification, no sensor.
 - **Catalog sounds and your own**: twice a second the general model is shown the last
   second — only when it stands out from the room — and two of three looks over the
   sound's threshold make an event, at most one every 10 seconds per sound.
@@ -158,6 +173,12 @@ the one event entity (smoke alarm, glass, door bell), and a sound of your own on
 Every one of those numbers is an option or a per-sound setting — see
 [the App's docs](sound_sentry/DOCS.md), which also has a table of symptoms and the option
 to change for each.
+
+## Where it comes from
+Sound Sentry grew out of [Woofalytics](https://github.com/mdoulaty/woofalytics) by
+@mdoulaty (MIT) and was called Woofalytics until version 0.11. His bark model and its
+detection logic are still what detects barks here. A copy of his README, with its pictures
+and its MIT license, is kept unchanged in [docs/original](docs/original/README.md).
 
 ## License
 MIT — see [LICENSE](sound_sentry/rootfs/opt/sound_sentry/LICENSE).
