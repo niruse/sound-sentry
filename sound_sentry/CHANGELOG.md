@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.0
+- **Bypass a sound.** A sound - one of your own that the App learned, or one from the
+  general model's list - can be ticked **bypass** on the Sounds tab. When it is heard,
+  nothing is announced, and a bark confirmed at the same moment is not announced either:
+  for the door that sounds like a bark. The moment is kept as a **bypassed** event, shown
+  only under the Events tab's **Bypassed** filter, not in "All events".
+- With a bypassed sound switched on, a bark is announced about 1.6 s later, so the general
+  model has time to say what it was.
+
 ## 0.21.0
 - **Microphones are chosen on the App's page** (Status tab): a list of the microphones
   that are connected, to tick, with a name, volume, gain and cameras for each - the

@@ -21,6 +21,9 @@ choose, so you can hear and see the moment together.
   on your machine, in seconds.
 - **Collecting examples**: **Record now** keeps the last seconds as an event, and a loud
   sound that nothing recognised is kept too, so you can label it.
+- **Bypass a sound**: teach it the door that sounds like a bark (or pick a sound from the
+  list) and tick **bypass**. When it is heard nothing is announced, a bark at the same
+  moment included; the moment is kept apart, under **Bypassed**, where you can still hear it.
 - **Missed barks are not lost**: when the bark model gets most of the way to its threshold
   without confirming a bark, the moment is kept as an **almost a bark** event - without a
   notification - so you can hear it, label it, and see what a lower threshold or a louder
@@ -87,6 +90,7 @@ the options in steps, and listen to a clip after each one: the noise rises with 
 | A sound of your own | **Sounds** tab → type any name → *Add as a sound of my own*. Then label events with it. |
 | To say what an event was | On the event: tap the sound's button, or **Another sound…** for one that is not in your list yet. |
 | Examples of a sound | **Record now** right after it happens; loud unrecognised sounds and "almost a bark" moments are kept by themselves. |
+| A sound that should NOT alert (a door taken for a bark) | Teach it as a sound of your own, then **Sounds** tab → tick **bypass** on it. Its events go under **Bypassed** in the Events filter, not in "All events". |
 | A name for your sound in another language | **Sounds** tab → the boxes under the sound (shown when the page has more than one language). |
 | To see how the learning stands | **Sounds** tab: how many clips, how well it did in its own check, and **Learn now**. |
 
@@ -112,13 +116,15 @@ Everything that was heard, newest first. Each event has the **wave** of its clip
 line at the moment the App reacted (tap the wave to play from there), the clip itself —
 played louder than recorded — the general model's **second opinion**, the cameras' pictures
 and videos, and the **What was it?** buttons that teach the App. **Record now** keeps the
-last seconds as an event of your own.
+last seconds as an event of your own. The filter chooses what is shown: all events, the
+ones not labelled yet, one label, or **Bypassed** - the moments a bypassed sound was heard,
+which are kept out of "All events".
 
 ![The Events tab](examples/images/events-page.png)
 
 ### Sounds
 The list of sounds: the bark, the ones you added from the general model's list, and your
-own. Each can be switched on or off and has its own cameras. A sound of your own shows how
+own. Each can be switched on or off, set to **bypass**, and has its own cameras. A sound of your own shows how
 its learning stands — how many labelled clips it has, how it did in its own check — and a
 **Learn now** button. The box at the bottom adds a sound: search the 521, or type a name.
 
@@ -164,6 +170,9 @@ the one event entity (smoke alarm, glass, door bell), and a sound of your own on
 ## How it decides, in short
 - **Bark**: sound is scored in 80 ms windows; a bark is confirmed when 3 of the last 5
   windows pass the threshold (0.88), then rate-limited to 4 events a minute.
+- **Bypassed sounds**: heard the same way, but they make no announcement; a bark within
+  about three seconds of one is dropped with it, and for that a bark waits 1.6 s before it
+  is announced whenever a bypassed sound is switched on.
 - **Almost a bark**: a window over about two thirds of the threshold with no bark confirmed
   in the next second is kept as an event of its own - no notification, no sensor.
 - **Catalog sounds and your own**: twice a second the general model is shown the last

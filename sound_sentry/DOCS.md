@@ -228,6 +228,21 @@ sound in which nothing was recognised is saved by itself, at most
 `unknown_noise_per_day` times a day (default 20; 0 turns it off). These clips have no
 camera pictures.
 
+**Bypassing a sound.** Some sounds are not worth an alert, and worse, are taken for
+something else: a door closing that the bark model calls a bark. Teach the App that sound
+like any other (add it on the Sounds tab, label events with it until it is learned) and
+tick **bypass** on it. From then on, when it is heard:
+
+- nothing is announced - no notification, no sensor, no camera pictures;
+- a bark confirmed at the same moment (within about three seconds) is not announced either;
+- the moment is still kept, as a **bypassed** event. Bypassed events are not in "All
+  events": choose **Bypassed** in the Events tab's filter to see them, hear them, and label
+  one that was a real bark after all - that teaches the App the difference.
+
+A sound from the general model's list can be bypassed the same way. While any bypassed
+sound is switched on, a bark is announced about a second and a half later than otherwise:
+that is how long the general model needs to say what the sound was.
+
 **Almost a bark.** A bark is confirmed when 3 of 5 windows in a row are over the
 threshold. When the bark model gets most of the way there (about two thirds of the
 threshold, 60% for the default) and no bark is confirmed in the next second, the moment

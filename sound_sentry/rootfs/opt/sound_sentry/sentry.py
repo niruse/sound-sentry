@@ -41,7 +41,7 @@ import torch
 import torchaudio
 import torchaudio.transforms as T
 
-from detectors import NearMiss, Watch, event_types, listening, sound_discovery, worth_asking
+from detectors import BYPASS_AROUND, BYPASS_WAIT, NearMiss, Watch, event_types, listening, sound_discovery, worth_asking
 from event_filter import EventFilter
 from second_opinion import HOP, WINDOW
 from training import PER_CLIP, Trainer, loudest, region
@@ -412,8 +412,12 @@ def next_stamp(stamp: str) -> str:
 
 def note_event(folder: Path, event: str, probability: float, direction: int | None,
                audio_bark_at: float | None = None, kind: str = "bark",
-               microphone: str | None = None) -> dict:
+               microphone: str | None = None, bypassed: str | None | bool = False) -> dict:
     """Create or update <event>.json: the strongest probability, the bark count.
+
+    bypassed: the id of the bypassed sound that this event is (it is then kept apart
+    from the other events); None when something that is announced was heard in it
+    after all; False leaves it as it is.
 
     kind is what started the event: a sound's id ("bark"), "manual" for the Record
     button, "unknown" for a loud sound nothing recognised, or "near" for a bark the
@@ -428,6 +432,10 @@ def note_event(folder: Path, event: str, probability: float, direction: int | No
         if microphone:
             meta["microphone"] = microphone
     meta["barks"] = int(meta.get("barks", 0)) + 1
+    if bypassed:
+        meta["bypassed"] = str(bypassed)
+    elif bypassed is None:
+        meta.pop("bypassed", None)
     if probability >= float(meta.get("probability") or 0):
         meta["probability"] = round(float(probability), 2)
         meta["direction"] = direction
@@ -454,7 +462,7 @@ def list_events(folder: Path) -> list[dict]:
                                       "barks": None, "probability": None, "direction": None,
                                       "audio_bark_at": None, "sound_in_video": None,
                                       "label": None, "second_opinion": None, "kind": "bark",
-                                      "microphone": None})
+                                      "microphone": None, "bypassed": None})
         kind = m[4]
         if kind == "wav" and not m[2]:
             ev["audio"] = name
@@ -462,7 +470,7 @@ def list_events(folder: Path) -> list[dict]:
             try:
                 meta = json.loads((folder / name).read_text())
                 for key in ("barks", "probability", "direction", "audio_bark_at", "sound_in_video",
-                            "second_opinion", "microphone"):
+                            "second_opinion", "microphone", "bypassed"):
                     ev[key] = meta.get(key)
                 ev["kind"] = meta.get("kind") or "bark"
                 ev["label"] = SOUNDS.normalise_label(meta.get("label"))
@@ -1113,6 +1121,44 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
     unknown_day, unknown_count, unknown_last = "", 0, 0.0    # at most that many a day
     near = NearMiss(threshold)              # barks the model almost confirmed
     near_p = 0.0
+    ignoring = False                        # a bypassed sound is being listened for
+    ignored_at = 0.0                        # when one was last heard
+    pending: list | None = None             # a bark waiting to hear whether one explains it
+
+    def fire_bark(p: float, doa: int | None, late: float) -> None:
+        """A confirmed bark: its event, the cameras, Home Assistant. late: seconds ago."""
+        nonlocal last_event_at, loud_at, saving_until, clip_event, clip_soft
+        LOG.info("%sBARK p=%.2f direction=%s", tag, p, doa)
+        # A bark while a clip is still being collected belongs to that
+        # clip's event, so its sound and its pictures stay together.
+        event = clip_event or new_event()
+        last_event_at, loud_at = time.time(), 0.0
+        note_event(clips, event, p, doa, max(0.0, round(len(history) / 100 - late, 1)),
+                   microphone=heard_by, bypassed=None)
+        cams, seconds = cameras.plan(SOUNDS.get("bark"), mic)
+        cameras.on_bark(event, cams=cams, record=seconds)
+        if opinion and judge.available and event not in judged:
+            judged.append(event)
+            del judged[:-50]
+            judge_wait.append([event, 100])      # a second on, so the bark is in it
+        mqtt.publish("barking", "ON")
+        STATE.set("barking", "ON")
+        mqtt.publish("event", {"event_type": "bark", "probability": round(p, 2),
+                               "direction": doa, "microphone": heard_by}, retain=False)
+        if doa is not None:
+            mqtt.publish("direction", str(doa))
+        last_bark = time.time()
+
+        def _quiet(at=last_bark):
+            # only the LAST bark's timer turns it off: two barks 8 s
+            # apart must not end the second one 2 s after it started
+            if at == last_bark_ref[0]:
+                mqtt.publish("barking", "OFF")
+                STATE.set("barking", "OFF")
+        last_bark_ref[0] = last_bark
+        threading.Timer(cfg["barking_seconds"], _quiet).start()
+        if opts.get("save_clips", True) and saving_until is None:
+            saving_until, clip_event, clip_soft = len(history) + after, event, False
 
     def second_opinion(event: str, sound: bytes) -> None:
         """Ask YAMNet what the seconds around the bark were; write it into the event."""
@@ -1204,6 +1250,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
         block: list[bytes] = []
         saving_until = None
         clip_event = None        # the event whose sound clip is being collected
+        clip_soft = False        # that event announced nothing (unknown, almost, bypassed)
+        pending = None
         judge_wait: list[list] = []          # [event, chunks still to wait]
         background = None                    # the room's usual level, dB (follows slowly)
         heard_since = time.time()            # the first half minute only teaches the level
@@ -1247,14 +1295,15 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                     elif unknown_limit > 0 and background is not None and time.time() - heard_since > 30:
                         if window_db > background + 20 and window_db > -30 and not loud_at:
                             loud_at = time.time()
-                        if loud_at and time.time() - loud_at >= 1.0:
+                        if loud_at and time.time() - loud_at >= (BYPASS_WAIT if ignoring else 1.0):
                             # a second on and still no event of a known sound: unexplained
                             recent_event = time.time() - last_event_at < 5
                             today = dt.date.today().isoformat()
                             if unknown_day != today:
                                 unknown_day, unknown_count = today, 0
                             if (not recent_event and unknown_count < unknown_limit
-                                    and time.time() - unknown_last > 60):
+                                    and time.time() - unknown_last > 60
+                                    and time.time() - ignored_at > BYPASS_AROUND):
                                 unknown_count += 1
                                 unknown_last = time.time()
                                 started = "unknown"
@@ -1262,8 +1311,9 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                 else:
                     RECORD.take(mic["id"])            # a clip is being collected already
                 # -- a bark the model almost confirmed, a second ago, and no event since
+                near.wait = BYPASS_WAIT if ignoring else near.WAIT
                 almost = near.due(time.time(), last_event_at, saving_until is not None or bool(started))
-                if almost is not None and unknown_limit > 0:
+                if almost is not None and unknown_limit > 0 and time.time() - ignored_at > BYPASS_AROUND:
                     today = dt.date.today().isoformat()
                     if unknown_day != today:
                         unknown_day, unknown_count = today, 0
@@ -1280,6 +1330,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                 if judge.available and time.time() - look_at >= 0.5:
                     learned = learned_now()
                     sounds_on, peak_db = listening(SOUNDS.all(), learned), look_peak
+                    ignoring = any(s.get("ignore") for s in sounds_on)
                     look_at, look_peak = time.time(), -120.0
                     heard_now = []
                     if sounds_on and worth_asking(peak_db, background) and len(history) >= 98:
@@ -1291,10 +1342,28 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                     elif sounds_on:
                         watch.miss(sounds_on)
                     for sound, score in heard_now:
+                        if sound.get("ignore"):
+                            # a bypassed sound: nothing is announced. The moment is kept as
+                            # an event apart, and a bark waiting beside it is explained by it.
+                            ignored_at, loud_at = time.time(), 0.0
+                            if pending is not None:
+                                LOG.info("%sA bark (p=%.2f) was %s: bypassed", tag, pending[1], sound["id"])
+                                pending = None
+                            if clip_event is None or clip_soft:
+                                event = clip_event or new_event()
+                                last_event_at = time.time()
+                                note_event(clips, event, score, None, round(len(history) / 100, 1),
+                                           kind=sound["id"], microphone=heard_by, bypassed=sound["id"])
+                                LOG.info("%sBYPASSED %s (%.2f): event %s", tag, sound["id"], score, event)
+                                if opts.get("save_clips", True) and saving_until is None:
+                                    saving_until, clip_event, clip_soft = len(history) + after, event, True
+                            else:
+                                LOG.info("%sBYPASSED %s (%.2f), inside event %s", tag, sound["id"], score, clip_event)
+                            continue
                         event = clip_event or new_event()
                         last_event_at, loud_at = time.time(), 0.0
                         note_event(clips, event, score, None, round(len(history) / 100, 1), kind=sound["id"],
-                                   microphone=heard_by)
+                                   microphone=heard_by, bypassed=None)
                         LOG.info("%sHEARD %s (%.2f): event %s", tag, sound["id"], score, event)
                         cams, seconds = cameras.plan(sound, mic)
                         cameras.on_bark(event, cams=cams, record=seconds)
@@ -1302,7 +1371,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                         mqtt.publish("event", {"event_type": sound["id"], "probability": round(score, 2),
                                                "direction": None, "microphone": heard_by}, retain=False)
                         if opts.get("save_clips", True) and saving_until is None:
-                            saving_until, clip_event = len(history) + after, event
+                            saving_until, clip_event, clip_soft = len(history) + after, event, False
                 if started:
                     event = new_event()
                     if started == "near":
@@ -1316,7 +1385,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                                    microphone=heard_by)
                         LOG.info("%s clip %s", "Recorded on request:" if started == "manual"
                                  else "A loud sound nothing recognised:", event)
-                    saving_until, clip_event = len(history) + after, event
+                    saving_until, clip_event, clip_soft = len(history) + after, event, started != "manual"
                     if opinion and judge.available:
                         judge_wait.append([event, 100])
                 began = time.perf_counter()
@@ -1352,38 +1421,17 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                 near.heard(p, now)
                 if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None
-                    LOG.info("%sBARK p=%.2f direction=%s", tag, p, doa)
                     near.confirmed()
-                    # A bark while a clip is still being collected belongs to that
-                    # clip's event, so its sound and its pictures stay together.
-                    event = clip_event or new_event()
-                    last_event_at, loud_at = time.time(), 0.0
-                    note_event(clips, event, p, doa, round(len(history) / 100, 1), microphone=heard_by)
-                    cams, seconds = cameras.plan(SOUNDS.get("bark"), mic)
-                    cameras.on_bark(event, cams=cams, record=seconds)
-                    if opinion and judge.available and event not in judged:
-                        judged.append(event)
-                        del judged[:-50]
-                        judge_wait.append([event, 100])      # a second on, so the bark is in it
-                    mqtt.publish("barking", "ON")
-                    STATE.set("barking", "ON")
-                    mqtt.publish("event", {"event_type": "bark", "probability": round(p, 2),
-                                           "direction": doa, "microphone": heard_by}, retain=False)
-                    if doa is not None:
-                        mqtt.publish("direction", str(doa))
-                    last_bark = time.time()
-
-                    def _quiet(at=last_bark):
-                        # only the LAST bark's timer turns it off: two barks 8 s
-                        # apart must not end the second one 2 s after it started
-                        if at == last_bark_ref[0]:
-                            mqtt.publish("barking", "OFF")
-                            STATE.set("barking", "OFF")
-                    last_bark_ref[0] = last_bark
-                    threading.Timer(cfg["barking_seconds"], _quiet).start()
-                    if opts.get("save_clips", True) and saving_until is None:
-                        saving_until = len(history) + after
-                        clip_event = event
+                    if now - ignored_at < BYPASS_AROUND:
+                        LOG.info("%sA bark (p=%.2f) right after a bypassed sound: bypassed", tag, p)
+                    elif ignoring:
+                        if pending is None:
+                            pending = [now, p, doa]      # announced unless a bypassed sound explains it
+                    else:
+                        fire_bark(p, doa, 0.0)
+                if pending is not None and now - pending[0] >= BYPASS_WAIT:
+                    waited, pending = pending, None
+                    fire_bark(waited[1], waited[2], now - waited[0])
                 if saving_until is not None and len(history) >= saving_until:
                     clips.mkdir(parents=True, exist_ok=True)
                     path = clips / f"{clip_event}.wav"
@@ -1398,6 +1446,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                         LOG.info("Removed %d old event(s) (keep_events)", gone)
                     saving_until = None
                     clip_event = None
+                    clip_soft = False
         except Exception as err:  # noqa: BLE001 - unplugged mid-run: start over
             LOG.warning("%sMicrophone lost (%s); looking again in 10 s", tag, err)
             tell("microphone", "not connected")

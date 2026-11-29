@@ -90,14 +90,14 @@ def sound_discovery(sounds: Sequence[dict[str, Any]], base: str,
     """MQTT discovery for the catalog sounds: {config topic: config, or None to remove}.
 
     A sound that is listened for (see listening) gets a "heard" sensor; one that is
-    off, or not learned yet, has its sensor removed. The bark keeps its own older entities.
+    off, not learned yet, or bypassed has its sensor removed. The bark keeps its own older entities.
     """
     out: dict[str, dict[str, Any] | None] = {}
     for sound in sounds:
         if sound["id"] == "bark":
             continue
         topic = f"binary_sensor/sound_sentry/sound_{sound['id']}/config"
-        if listening([sound], learned):
+        if listening([sound], learned) and not sound.get("ignore"):
             out[topic] = {"name": sound["name"], "unique_id": f"sound_sentry_sound_{sound['id']}",
                           "device_class": "sound", "state_topic": f"{base}/sound/{sound['id']}",
                           "payload_on": "ON", "payload_off": "OFF"}
@@ -108,7 +108,14 @@ def sound_discovery(sounds: Sequence[dict[str, Any]], base: str,
 
 def event_types(sounds: Sequence[dict[str, Any]], learned: Any = ()) -> list[str]:
     """Every kind the Home Assistant event entity can fire with."""
-    return ["bark"] + [s["id"] for s in listening(sounds, learned) if s["id"] != "bark"]
+    return ["bark"] + [s["id"] for s in listening(sounds, learned)
+                       if s["id"] != "bark" and not s.get("ignore")]
+
+
+# With a bypassed sound switched on, a bark waits this long before it is announced: the
+# general model needs about a second to say "that was the door", and then nothing is.
+BYPASS_WAIT = 1.6
+BYPASS_AROUND = 3.0       # a bypassed sound explains a bark this close to it, seconds
 
 
 class NearMiss:
@@ -127,6 +134,7 @@ class NearMiss:
 
     def __init__(self, threshold: float) -> None:
         self.level = round(threshold * self.SHARE, 2)
+        self.wait = self.WAIT
         self.at, self.p, self.last = 0.0, 0.0, 0.0
 
     def heard(self, p: float, now: float) -> None:
@@ -139,7 +147,7 @@ class NearMiss:
         self.at, self.p = 0.0, 0.0
 
     def due(self, now: float, last_event_at: float, busy: bool) -> float | None:
-        if not self.at or now - self.at < self.WAIT:
+        if not self.at or now - self.at < self.wait:
             return None
         at, p = self.at, self.p
         self.at, self.p = 0.0, 0.0

@@ -124,7 +124,10 @@ class Sounds:
         return {"id": sound_id, "name": str(item.get("name") or sound_id)[:60], "source": source,
                 "enabled": bool(item.get("enabled", False)), "classes": classes,
                 "threshold": threshold, "cameras": cameras,
-                "video": video if isinstance(video, bool) else None, "names": names}
+                "video": video if isinstance(video, bool) else None, "names": names,
+                # bypass: when this sound is heard nothing is announced; the moment is
+                # kept as a bypassed event. Never the bark itself.
+                "ignore": bool(item.get("ignore", False)) and sound_id != "bark"}
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -157,7 +160,7 @@ class Sounds:
             if current is None:
                 return None, "no such sound"
             merged = dict(current)
-            for key in ("name", "enabled", "threshold", "cameras", "video", "names"):
+            for key in ("name", "enabled", "threshold", "cameras", "video", "names", "ignore"):
                 if key in changes:
                     merged[key] = changes[key]
             clean = self._clean(merged)

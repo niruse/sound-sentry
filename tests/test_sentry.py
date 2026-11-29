@@ -381,6 +381,26 @@ assert nm.due(401.5, 0.0, True) is None                       # a clip was being
 nm.heard(0.75, 500.0)
 assert nm.due(501.5, 300.4, False) == 0.75
 assert sounds_mod.Sounds(folder / "near.json", CATALOG).add("near")[0] is None      # a reserved word
+# -- a bypassed sound: no sensor, no event type; a field of the sound; an event apart
+DOOR = {"id": "door", "name": "Door", "source": "general", "enabled": True, "classes": ["Glass"], "ignore": True}
+assert det_mod.listening([DOOR]) == [DOOR]                    # still listened for
+assert list(det_mod.sound_discovery([DOOR], "sound_sentry").values()) == [None]
+assert det_mod.event_types([DOOR]) == ["bark"]
+assert det_mod.BYPASS_WAIT > det_mod.NearMiss.WAIT and det_mod.NearMiss(0.88).wait == det_mod.NearMiss.WAIT
+slow = det_mod.NearMiss(0.88); slow.wait = det_mod.BYPASS_WAIT
+slow.heard(0.8, 100.0)
+assert slow.due(101.2, 0.0, False) is None and slow.due(101.7, 0.0, False) == 0.8
+byp = sounds_mod.Sounds(folder / "bypass.json", CATALOG)
+assert byp.get("bark")["ignore"] is False and byp.update("bark", {"ignore": True})[0]["ignore"] is False
+assert byp.update("baby_cry", {"ignore": True})[0]["ignore"] is True
+assert sounds_mod.Sounds(folder / "bypass.json", CATALOG).get("baby_cry")["ignore"] is True
+bf = pathlib.Path(tempfile.mkdtemp())
+assert sentry.note_event(bf, "20260103-100000", 0.6, None, 14.0, kind="door", bypassed="door")["bypassed"] == "door"
+assert sentry.note_event(bf, "20260103-100000", 0.7, None)["bypassed"] == "door"          # left as it is
+(bf / "20260103-100000.wav").write_bytes(b"x")
+assert sentry.list_events(bf)[0]["bypassed"] == "door" and sentry.list_events(bf)[0]["kind"] == "door"
+assert "bypassed" not in sentry.note_event(bf, "20260103-100000", 0.9, 10, bypassed=None)  # a real bark after all
+assert sentry.list_events(bf)[0]["bypassed"] is None
 print("settings ok")
 
 # -- events: names, grouping, metadata, pruning
@@ -725,7 +745,10 @@ assert listed["catalog"] == CATALOG
 st, made = post("/api/sounds", {"action": "add", "name": "Doorbell", "classes": ["Doorbell", "Nonsense"]})
 assert st == 200 and made["sound"] == {"id": "doorbell", "name": "Doorbell", "source": "general",
                                        "enabled": True, "classes": ["Doorbell"], "threshold": 0.3,
-                                       "cameras": None, "video": None, "names": {}}, made
+                                       "cameras": None, "video": None, "names": {}, "ignore": False}, made
+st_i, ign = post("/api/sounds", {"action": "update", "id": "doorbell", "ignore": True})
+assert st_i == 200 and ign["sound"]["ignore"] is True
+assert post("/api/sounds", {"action": "update", "id": "doorbell", "ignore": False})[1]["sound"]["ignore"] is False
 # cameras per sound: its own list, none, or back to the options'
 st, own = post("/api/sounds", {"action": "update", "id": "doorbell", "video": True,
                                "cameras": ["camera.front_door", "light.x", "camera.Bad Name", 7]})

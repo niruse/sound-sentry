@@ -193,6 +193,7 @@
       helpStatus:'Microphone: the device being listened to, and how loud it hears.\n\nBark model, per 80 ms of sound: how long the model works on each piece of sound. A few milliseconds is normal.\n\nSelf-test: at every start the bark model is run on a recording with 17 known barks.\n\nEvents kept: beyond the number set in the options the oldest are removed. Clips you labelled are kept, because the App learns from them.',
       errName:'The name needs at least two letters or digits.', errExists:'A sound with this name already exists.',
       micsTitle:'Microphones', micsIntro:'Tick the microphones to listen to. With none ticked, every connected microphone is listened to. A ticked one can have a name, a volume and a gain of its own (empty: the ones in the options) and cameras of its own (none ticked: the usual cameras).', micNone:'No microphone is connected.', micAll:'None ticked: listening to every connected microphone.', micName:'Name', micVolume:'Volume %', micGain:'Gain dB', micAsIs:'as it is', micCams:'Its cameras:', micSave:'Save and restart listening', micRestart:'Saved. The App is restarting; listening continues in a few seconds.', micSaved:'Saved.',
+      bypass:'bypass', bypassHint:'Heard, but never announced: no notification, no sensor, no pictures. The moment is kept under "Bypassed", and a bark at the same moment is not announced either.', bypassed:'Bypassed', bypassedPill:'bypassed, not announced',
       errNoSound:'This sound is no longer in the list.', errChange:'This change is not possible.',
       errLabel:'This event or label is not known any more. Reload the page.', errRequest:'The request was not understood.',
       errBuiltIn:'A built-in sound cannot be removed; it can be switched off.',
@@ -234,6 +235,7 @@
       helpStatus:'מיקרופון: ההתקן שמאזינים לו, וכמה חזק הוא שומע.\n\nמודל הנביחה, לכל 80 אלפיות שנייה: כמה זמן המודל עובד על כל פיסת קול. כמה אלפיות שנייה זה תקין.\n\nבדיקה עצמית: בכל הפעלה מריצים את מודל הנביחות על הקלטה עם 17 נביחות ידועות.\n\nאירועים שמורים: מעבר למספר שנקבע בהגדרות, הישנים נמחקים. קליפים שתייגת נשמרים, כי התוסף לומד מהם.',
       errName:'השם צריך לפחות שתי אותיות או ספרות.', errExists:'כבר יש קול בשם הזה.',
       micsTitle:'מיקרופונים', micsIntro:'מסמנים את המיקרופונים שרוצים להאזין להם. בלי אף סימון, מאזינים לכל מיקרופון שמחובר. למיקרופון מסומן אפשר לתת שם, עוצמה והגברה משלו (ריק: לפי ההגדרות הכלליות) ומצלמות משלו (בלי סימון: המצלמות הרגילות).', micNone:'אין מיקרופון מחובר.', micAll:'אין סימון: מאזינים לכל מיקרופון שמחובר.', micName:'שם', micVolume:'עוצמה %', micGain:'הגברה dB', micAsIs:'כמו שהיא', micCams:'המצלמות שלו:', micSave:'שמירה והפעלת ההאזנה מחדש', micRestart:'נשמר. התוסף מופעל מחדש, וההאזנה תחזור בעוד כמה שניות.', micSaved:'נשמר.',
+      bypass:'להתעלם', bypassHint:'נשמע, אבל לא מודיעים עליו: בלי התראה, בלי חיישן ובלי תמונות. הרגע נשמר תחת "התעלמנו", וגם נביחה באותו רגע לא מדווחת.', bypassed:'התעלמנו', bypassedPill:'התעלמנו, בלי התראה',
       errNoSound:'הקול הזה כבר לא ברשימה.', errChange:'השינוי הזה לא אפשרי.',
       errLabel:'האירוע או התיוג כבר לא מוכרים. טען את הדף מחדש.', errRequest:'הבקשה לא הובנה.',
       errBuiltIn:'אי אפשר להסיר קול מובנה; אפשר לכבות אותו.',
@@ -275,6 +277,7 @@
       helpStatus:'Микрофон: устройство, которое слушает приложение, и насколько громко оно слышит.\n\nМодель лая, на 80 мс звука: сколько времени модель работает над каждым отрезком звука. Несколько миллисекунд — норма.\n\nСамопроверка: при каждом запуске модель лая проверяется на записи с 17 известными случаями лая.\n\nСохранённые события: сверх числа, заданного в настройках, самые старые удаляются. Помеченные записи остаются: по ним приложение учится.',
       errName:'В названии должно быть не меньше двух букв или цифр.', errExists:'Звук с таким названием уже есть.',
       micsTitle:'Микрофоны', micsIntro:'Отметьте микрофоны, которые нужно слушать. Если ни один не отмечен, слушаются все подключённые. Отмеченному можно задать своё имя, громкость и усиление (пусто: как в настройках) и свои камеры (ни одной: обычные камеры).', micNone:'Микрофон не подключён.', micAll:'Ничего не отмечено: слушаются все подключённые микрофоны.', micName:'Имя', micVolume:'Громкость %', micGain:'Усиление дБ', micAsIs:'как есть', micCams:'Его камеры:', micSave:'Сохранить и перезапустить', micRestart:'Сохранено. Приложение перезапускается; через несколько секунд оно снова слушает.', micSaved:'Сохранено.',
+      bypass:'пропускать', bypassHint:'Звук слышен, но о нём не сообщается: без уведомления, датчика и снимков. Момент сохраняется в «Пропущенных», и лай в тот же момент тоже не объявляется.', bypassed:'Пропущенные', bypassedPill:'пропущено, без уведомления',
       errNoSound:'Этого звука больше нет в списке.', errChange:'Такое изменение невозможно.',
       errLabel:'Событие или метка больше не известны. Обновите страницу.', errRequest:'Запрос не понят.',
       errBuiltIn:'Встроенный звук нельзя удалить; его можно выключить.',
@@ -482,13 +485,15 @@
 
   // ---- events ---------------------------------------------------------------------------
   function counts() {
-    const done = current.filter(e => e.label).length;
-    $('count').textContent = !current.length ? '' : current.length + ' · ' + t('labelled') + ': ' + done;
+    const seen = current.filter(e => !e.bypassed), by = current.length - seen.length;
+    const done = seen.filter(e => e.label).length;
+    $('count').textContent = !current.length ? '' : seen.length + ' · ' + t('labelled') + ': ' + done +
+      (by ? ' · ' + t('bypassed') + ': ' + by : '');
   }
   function renderFilter() {
     const sel = $('filter');
     sel.replaceChildren();
-    for (const [value, text] of [['all', t('all')], ['none', t('unlabelled')], ...labels.map(l => [l, labelName(l)])]) {
+    for (const [value, text] of [['all', t('all')], ['none', t('unlabelled')], ['bypassed', t('bypassed')], ...labels.map(l => [l, labelName(l)])]) {
       const o = el('option', '', text); o.value = value; sel.append(o);
     }
     sel.value = [...sel.options].some(o => o.value === filter) ? filter : (filter = 'all');
@@ -550,7 +555,9 @@
     shown = key;
     const box = $('events');
     counts();
-    const list = current.filter(e => filter === 'all' || (filter === 'none' ? !e.label : e.label === filter));
+    // bypassed events are kept apart: only their own filter (and a label's) shows them
+    const list = current.filter(e => filter === 'bypassed' ? !!e.bypassed
+      : filter === 'all' ? !e.bypassed : filter === 'none' ? (!e.label && !e.bypassed) : e.label === filter);
     const empty = box.querySelector('.empty');
     if (empty) empty.remove();
     const wanted = new Set(list.map(e => e.id));
@@ -669,6 +676,7 @@
       if (ev.kind === 'manual') head.append(el('span', 'pill kind', t('kindManual')));
       else if (ev.kind === 'unknown') head.append(el('span', 'pill kind', t('kindUnknown')));
       else if (ev.kind === 'near') head.append(el('span', 'pill kind', t('kindNear')));
+      if (ev.bypassed) head.append(el('span', 'pill', t('bypassedPill')));
       else if (ev.kind && ev.kind !== 'bark') head.append(el('span', 'pill kind', labelName(ev.kind)));
       if (ev.microphone) head.append(el('span', 'pill', ev.microphone));
       if (ev.probability) head.append(el('span', 'pill', Math.round(ev.probability * 100) + '% ' + t('sure')));
@@ -755,6 +763,15 @@
       box2.addEventListener('change', async () => { await changeSounds({action: 'update', id: s.id, enabled: box2.checked}); });
       on.append(box2, ' ' + t('on'));
       row.append(on);
+      if (s.id !== 'bark') {
+        // bypass: heard, kept apart, never announced - for a sound that is not worth an alert
+        const by = el('label', 'muted');
+        const box4 = el('input'); box4.type = 'checkbox'; box4.checked = !!s.ignore;
+        box4.addEventListener('change', async () => { await changeSounds({action: 'update', id: s.id, ignore: box4.checked}); });
+        by.append(box4, ' ' + t('bypass'));
+        by.title = t('bypassHint');
+        row.append(by);
+      }
       if (!['bark', 'baby_cry'].includes(s.id)) {
         const rm = el('button', 'btn danger', t('remove')); rm.type = 'button';
         rm.addEventListener('click', async () => { await changeSounds({action: 'remove', id: s.id}); });
