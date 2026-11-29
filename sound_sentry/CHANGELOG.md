@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.1
+- **A learned sound stays learned while it is taught more.** When a new learning did not
+  pass its check, or old labelled clips were no longer kept, the sound stopped being
+  listened for - and a bypassed sound stopped being bypassed. Now the learning that passed
+  stays in use until a new one passes, and the Sounds tab says so.
+
 ## 0.22.0
 - **Bypass a sound.** A sound - one of your own that the App learned, or one from the
   general model's list - can be ticked **bypass** on the Sounds tab. When it is heard,

@@ -314,7 +314,17 @@ st = trainer.status()["my_sound"]
 assert st["state"] == "ready" and st["negatives"] == 12 and st["needed"] == 8 and st["learning"] is False
 for clip in list(yes)[:5]:
     del labels_now[clip]                                          # labels taken back: too few now
-assert trainer.learn_all()["my_sound"] == "collecting" and trainer.ready() == set()
+# ... a sound that was learned stays learned: the head that passed is used, and kept on disk
+assert trainer.learn_all()["my_sound"] == "ready" and trainer.ready() == {"my_sound"}
+st = trainer.status()["my_sound"]
+assert st["state"] == "ready" and st["attempt"]["state"] == "collecting" and st["positives"] == 5, st
+assert trainer.scores(centre_a)["my_sound"] > 0.9
+again = tr.Trainer(folder, lambda: dict(labels_now), lambda clip: examples[clip][1],
+                   lambda: ["my_sound"], log=lambda text: None)
+assert again.ready() == {"my_sound"} and again.status()["my_sound"]["attempt"]["state"] == "collecting"
+for clip in list(yes)[:5]:
+    labels_now[clip] = "my_sound"
+assert trainer.learn_all()["my_sound"] == "ready" and "attempt" not in trainer.status()["my_sound"]
 trainer.request(now=True)
 time.sleep(0.5)
 assert trainer.status()["my_sound"]["learning"] is False

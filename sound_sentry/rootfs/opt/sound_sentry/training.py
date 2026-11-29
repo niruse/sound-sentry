@@ -248,8 +248,17 @@ class Trainer:
                 head = result.pop("head")
                 result["trained_at"] = time.strftime("%Y-%m-%d %H:%M")
                 with self._lock:
-                    if head is None:
-                        # not enough clips (any more): an older head is not kept in use
+                    old = self._facts.get(sound_id) or {}
+                    kept = (result["state"] != "ready" and old.get("state") == "ready"
+                            and sound_id in self._heads)
+                    if kept:
+                        # a sound that was learned stays learned while it is taught more:
+                        # the head that passed its check is used until a new one passes
+                        head = self._heads[sound_id]
+                        result = dict(old, attempt={"state": result["state"], "accuracy": result["accuracy"],
+                                                    "at": result["trained_at"]})
+                        self._facts[sound_id] = result
+                    elif head is None:
                         self._heads.pop(sound_id, None)
                         self._facts[sound_id] = result
                     else:
@@ -257,10 +266,12 @@ class Trainer:
                 if head is not None:
                     save_head(self.folder / f"{sound_id}.npz", head, result)
                 done[sound_id] = result["state"]
-                self._log(f"sound '{sound_id}': {result['positives']} clips of it, {result['negatives']} of "
-                          f"other things -> {result['state']}"
-                          + (f" (right {result['accuracy']:.0%} of the time in its check)"
-                             if result["accuracy"] is not None else ""))
+                tried = result["attempt"] if kept else result
+                self._log(f"sound '{sound_id}': {len([1 for v in labelled.values() if v == sound_id])} clips of it"
+                          f" -> {tried['state']}"
+                          + (f" (right {tried['accuracy']:.0%} of the time in its check)"
+                             if tried["accuracy"] is not None else "")
+                          + ("; the one learned before stays in use" if kept else ""))
         finally:
             with self._lock:
                 self._busy = False

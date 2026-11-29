@@ -181,7 +181,7 @@
       learnNow:'Learn now', stLearning:'Learning…',
       stCollecting:(p, n, need) => `To learn it: label at least ${need} clips as this sound and ${need} as anything else. So far ${p} and ${n}.`,
       stReady:(a, p, n) => `Learned from ${p} clips of it and ${n} of other things; right ${a}% of the time in its own check. It is listened for when switched on.`,
-      stWeak:(a) => `Learned, but right only ${a}% of the time in its own check, so it is not listened for yet. Label more clips.`,
+      stKept:'The last learning did not pass its check, so the one learned before is still in use.', stWeak:(a) => `Learned, but right only ${a}% of the time in its own check, so it is not listened for yet. Label more clips.`,
       otherSound:'Another sound…', nameIn:'Its name in each language:',
       waveTip:'The clip\'s wave. The orange line is the moment it reacted to. Tap to play from there.',
       levelsTitle:'Input level, last 5 minutes',
@@ -223,7 +223,7 @@
       learnNow:'למד עכשיו', stLearning:'לומד…',
       stCollecting:(p, n, need) => `כדי ללמוד אותו: תייג לפחות ${need} קליפים כקול הזה ו-${need} כמשהו אחר. עד עכשיו ${p} ו-${n}.`,
       stReady:(a, p, n) => `נלמד מ-${p} קליפים שלו ו-${n} של דברים אחרים; צודק ב-${a}% מהמקרים בבדיקה העצמית. כשהוא פעיל, מאזינים לו.`,
-      stWeak:(a) => `נלמד, אבל צודק רק ב-${a}% מהמקרים בבדיקה העצמית, ולכן עוד לא מאזינים לו. תייג עוד קליפים.`,
+      stKept:'הלמידה האחרונה לא עברה את הבדיקה, ולכן ממשיכים להשתמש במה שנלמד קודם.', stWeak:(a) => `נלמד, אבל צודק רק ב-${a}% מהמקרים בבדיקה העצמית, ולכן עוד לא מאזינים לו. תייג עוד קליפים.`,
       otherSound:'קול אחר…', nameIn:'השם שלו בכל שפה:',
       waveTip:'גל הקול של הקליפ. הקו הכתום הוא הרגע שזוהה. הקש כדי לנגן משם.',
       levelsTitle:'עוצמת קלט, 5 הדקות האחרונות',
@@ -265,7 +265,7 @@
       learnNow:'Обучить сейчас', stLearning:'Обучение…',
       stCollecting:(p, n, need) => `Чтобы изучить: пометьте не меньше ${need} записей этим звуком и ${need} — чем-то другим. Пока ${p} и ${n}.`,
       stReady:(a, p, n) => `Изучен по ${p} записям этого звука и ${n} других; верен в ${a}% случаев при самопроверке. Если включён — распознаётся.`,
-      stWeak:(a) => `Изучен, но верен только в ${a}% случаев при самопроверке, поэтому пока не распознаётся. Пометьте больше записей.`,
+      stKept:'Последнее обучение не прошло проверку, поэтому используется предыдущее.', stWeak:(a) => `Изучен, но верен только в ${a}% случаев при самопроверке, поэтому пока не распознаётся. Пометьте больше записей.`,
       otherSound:'Другой звук…', nameIn:'Название на каждом языке:',
       waveTip:'Волна записи. Оранжевая линия — момент срабатывания. Нажмите, чтобы воспроизвести с этого места.',
       levelsTitle:'Уровень входа, последние 5 минут',
@@ -798,6 +798,7 @@
         const line = el('div', 'muted cams');
         const text = st.learning ? t('stLearning')
           : st.state === 'ready' ? t('stReady', pct(st.accuracy), st.positives || 0, st.negatives || 0)
+            + (st.attempt ? ' ' + t('stKept') : '')
           : st.state === 'weak' ? t('stWeak', pct(st.accuracy))
           : t('stCollecting', st.positives || 0, st.negatives || 0, st.needed || 8);
         const learn = el('button', 'btn', t('learnNow')); learn.type = 'button';

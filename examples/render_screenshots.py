@@ -74,7 +74,7 @@ EVENTS = [
      "second_opinion": {"verdict": "Beep, bleep", "dog": 0.0, "baby_cry": 0.0, "level_db": -18.0,
                         "top": [["Beep, bleep", 0.44], ["Microwave oven", 0.21], ["Alarm clock", 0.12]]}},
 ]
-LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": "0.22.0",
+LIVE = {"bark_probability": 0.07, "threshold": 0.88, "level": "-41", "version": "0.22.1",
         "microphone": STATES["sensor.sound_sentry_microphone"][0],
         "self_test": "found 17/17 barks, 0 false alarms",
         "microphones": [{"id": "main", "name": "", "microphone": STATES["sensor.sound_sentry_microphone"][0],
