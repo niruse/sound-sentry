@@ -63,7 +63,7 @@ MODEL_FS = 16_000
 
 def load_options() -> dict:
     opts = {"device": "", "threshold": 0.88, "save_clips": True,
-            "clip_seconds_before": 15, "clip_seconds_after": 15, "keep_events": 100,
+            "clip_seconds_before": 15, "clip_seconds_after": 15, "keep_events": 100, "keep_labelled": 0,
             "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30,
             "video_with_sound": True,
             "microphone_volume": 0, "gain_db": 0, "second_opinion": True,
@@ -679,12 +679,16 @@ def set_label(folder: Path, event: str, label: str | None) -> dict | None:
     return meta
 
 
-def prune_events(folder: Path, keep: int) -> int:
+LEAST_LABELLED = 10      # of each label: what learning a sound needs, and a little more
+
+
+def prune_events(folder: Path, keep: int, keep_labelled: int = 0) -> int:
     """Keep the newest `keep` events with all their files (0 = keep everything).
 
-    A labelled event is never thrown away whole: once it is older than that, its
-    pictures and videos go but its sound clip and its JSON stay, because a clip
-    someone labelled is training data. Returns how many events were removed whole.
+    A labelled event older than that loses its pictures and videos but keeps its
+    sound clip and its JSON, because a clip someone labelled is training data: of
+    each label the newest `keep_labelled` such clips (0 = all of them; never fewer
+    than LEAST_LABELLED). Returns how many events were removed whole.
     """
     if keep <= 0:
         return 0
@@ -694,7 +698,14 @@ def prune_events(folder: Path, keep: int) -> int:
         return 0
     ids = sorted({m[1] for m in map(EVENT_RE.match, names) if m}, reverse=True)
     old = set(ids[keep:])
-    labelled = {event for event in old if read_label(folder, event)}
+    labelled, seen = set(), {}
+    for event in ids[keep:]:                         # newest first
+        label = read_label(folder, event)
+        if not label:
+            continue
+        seen[label] = seen.get(label, 0) + 1
+        if keep_labelled <= 0 or seen[label] <= max(keep_labelled, LEAST_LABELLED):
+            labelled.add(event)
     for name in names:
         m = EVENT_RE.match(name)
         if not m or m[1] not in old:
@@ -1108,6 +1119,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
     recent: list[int] = []
     clips = EVENTS
     keep_events = int(opts.get("keep_events", 100))
+    keep_labelled = max(0, int(opts.get("keep_labelled", 0) or 0))
     before = int(opts.get("clip_seconds_before", 15) * 100)
     after = int(opts.get("clip_seconds_after", 15) * 100)
     longest = max([cameras.plan(s)[1] for s in SOUNDS.all()] + [cameras.record])
@@ -1457,7 +1469,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                         wf.setframerate(FS)
                         wf.writeframes(b"".join(history))
                     LOG.info("Saved %s", path)
-                    gone = prune_events(clips, keep_events)
+                    gone = prune_events(clips, keep_events, keep_labelled)
                     if gone:
                         LOG.info("Removed %d old event(s) (keep_events)", gone)
                     saving_until = None

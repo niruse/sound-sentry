@@ -61,7 +61,7 @@ What is set where:
 |---|---|
 | The App's page, **Sounds** tab | which sounds are listened for, their cameras, your own sounds and their names |
 | The App's page, **Status** tab | which microphones are listened to, and each one's name, volume, gain and cameras |
-| The App's options (**Configuration**) | the general microphone volume and gain, the bark threshold, the usual cameras, how long clips are, how many events are kept, the page's languages |
+| The App's options (**Configuration**) | the general microphone volume and gain, the bark threshold, the usual cameras, how long clips are, how many events and labelled clips are kept, the page's languages |
 
 The "Audio" card that Home Assistant shows under the options is Home Assistant's own; leave
 it on "Default". Every option is explained in [the App's docs](sound_sentry/DOCS.md).

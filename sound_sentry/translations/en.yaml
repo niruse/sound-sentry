@@ -63,8 +63,16 @@ configuration:
   keep_events:
     name: Bark events to keep
     description: >-
-      How many bark events back are kept - each with its sound, pictures and
-      videos. Older ones are removed. 0 keeps everything.
+      How many events back are kept - each with its sound, pictures and
+      videos. Older ones are removed, except the sound of events you labelled.
+      0 keeps everything.
+  keep_labelled:
+    name: Labelled clips to keep, of each label
+    description: >-
+      An event you labelled keeps its sound clip after it is older than the events
+      above, because the App learns from it. This is how many are kept of each
+      label (bark, something else, each sound of your own...): the newest ones.
+      0 keeps all of them. Never fewer than 10, which learning a sound needs.
   cameras:
     name: Cameras
     description: >-

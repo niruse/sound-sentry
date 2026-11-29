@@ -531,6 +531,19 @@ assert left == ["20260201-100000.json", "20260201-100000.wav",
                 "20260201-130000.json", "20260201-130000.wav", "20260201-130000_gate_cam_100001.jpg",
                 "20260201-130000_gate_cam_100001.mp4"], left
 assert sentry.prune_events(lab, 1) == 0                                   # nothing more to remove
+# ... of each label only the newest keep_labelled, and never fewer than ten
+many = pathlib.Path(tempfile.mkdtemp())
+for n in range(30):
+    name = f"20260301-{100000 + n}"
+    (many / f"{name}.wav").write_bytes(b"x")
+    (many / f"{name}.json").write_text(__import__("json").dumps(
+        {"label": None if n >= 28 else "bark" if n % 2 else "other"}))
+assert sentry.prune_events(many, 2, 0) == 0 and len(list(many.glob("*.wav"))) == 30
+assert sentry.prune_events(many, 2, 12) == 4                               # 14 of each: the 2 oldest of each go
+left = sorted(f.stem for f in many.glob("*.wav"))
+assert len(left) == 26 and left[0] == "20260301-100004" and len(list(many.glob("*.json"))) == 26
+assert sentry.prune_events(many, 2, 3) == 4 and len(list(many.glob("*.wav"))) == 22    # 3 means 10
+assert sentry.prune_events(many, 2, 3) == 0
 # -- the App's former name: its event files come along
 old, new = pathlib.Path(tempfile.mkdtemp()) / "woofalytics", pathlib.Path(tempfile.mkdtemp()) / "sound_sentry"
 old.mkdir()

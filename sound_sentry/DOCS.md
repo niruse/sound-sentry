@@ -257,6 +257,9 @@ count towards `unknown_noise_per_day`.
 
 - A labelled clip is kept: when the event gets older than `keep_events`, its pictures and
   videos are removed but the sound clip and its JSON stay. They are about 5–8 MB each.
+  `keep_labelled` says how many are kept of each label - the newest ones; 0, the default,
+  keeps them all. It is never fewer than 10, because a sound needs 8 clips to be learned.
+  A sound that was learned stays learned when its older clips go.
 - The clips that are not barks matter as much as the barks: they are what teaches the
   model to stay quiet for the baby or the door. Crying has its own button because it is
   the usual mix-up, and because it is a sound worth recognising by itself.
@@ -335,8 +338,10 @@ not fill the disk.
   "How a bark is decided".
 - `save_clips`, `clip_seconds_before`, `clip_seconds_after`: the recording kept
   around each bark.
-- `keep_events`: how many bark events back to keep (default 100; 0 keeps all). A
+- `keep_events`: how many events back to keep (default 100; 0 keeps all). A
   sound clip is about 5 MB; pictures and videos depend on your cameras.
+- `keep_labelled`: how many labelled sound clips to keep of each label once they are
+  older than that (default 0: all of them; never fewer than 10).
 - `cameras`, `camera_record_seconds`, `camera_cooldown_seconds`: see Cameras.
 - `video_with_sound`: put the microphone's sound into the camera videos (default on).
 

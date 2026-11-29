@@ -1,5 +1,5 @@
 name: Sound Sentry
-version: "0.23.1"
+version: "0.24.0"
 slug: sound_sentry
 description: >-
   Listens to a microphone and tells Home Assistant what it hears: a dog barking, a baby
@@ -40,6 +40,7 @@ options:
   clip_seconds_before: 15
   clip_seconds_after: 15
   keep_events: 100
+  keep_labelled: 0
   cameras: []
   camera_record_seconds: 0
   camera_cooldown_seconds: 30
@@ -61,6 +62,7 @@ schema:
   clip_seconds_before: int(0,60)
   clip_seconds_after: int(0,60)
   keep_events: int(0,100000)
+  keep_labelled: int(0,100000)?
   cameras:
     - str
   camera_record_seconds: int(0,120)

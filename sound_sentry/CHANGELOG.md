@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.0
+- **`keep_labelled`**: how many labelled sound clips are kept of each label. Labelled
+  clips are never removed with the old events, because the App learns from them, so they
+  only grew. Now the newest `keep_labelled` of each label are kept and older ones go.
+  The default, 0, keeps all of them as before; it is never fewer than 10.
+
 ## 0.23.1
 - **`unknown_noise_per_day` is really per day.** The count of "loud sound" and "almost a
   bark" clips started again at every restart of the App, so a day with a few restarts
