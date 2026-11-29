@@ -129,7 +129,10 @@ Barks that follow while the sound clip is still being collected join the same
 event, so a barking fit is one event with several pictures, not ten events.
 
 The App's own page (**Open web UI**) lists the events newest first: the sound
-player beside the pictures and videos of the same moment, with the camera names.
+player beside the pictures and videos of the same moment, with the camera names. An event shows
+one camera at a time - its picture beside its video - and the other cameras are a tap on
+their name, or a swipe, away; a tap on the picture shows it large. The events are shown
+ten to a page and the sounds eight to a page.
 
 **The bark plays with the video.** With `video_with_sound` on (the default), each
 camera video gets the microphone's sound, lined up in time, so playing the video

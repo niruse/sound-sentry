@@ -116,7 +116,10 @@ hears over the last five minutes — the first place to look when nothing is det
 Everything that was heard, newest first. Each event has the **wave** of its clip with a
 line at the moment the App reacted (tap the wave to play from there), the clip itself —
 played louder than recorded — the general model's **second opinion**, the cameras' pictures
-and videos, and the **What was it?** buttons that teach the App. **Record now** keeps the
+and videos, and the **What was it?** buttons that teach the App. The pictures and videos
+take one row: one camera at a time, its picture beside its video, with the other cameras a
+tap on their name (or a swipe) away; tap the picture to see it large. The events come ten
+to a page, with **Previous** and **Next** under the list. **Record now** keeps the
 last seconds as an event of your own. The filter chooses what is shown: all events, the
 ones not labelled yet, one label, or **Bypassed** - the moments a bypassed sound was heard,
 which are kept out of "All events".
@@ -127,7 +130,8 @@ which are kept out of "All events".
 The list of sounds: the bark, the ones you added from the general model's list, and your
 own. Each can be switched on or off, set to **bypass**, and has its own cameras. A sound of your own shows how
 its learning stands — how many labelled clips it has, how it did in its own check — and a
-**Learn now** button. The box at the bottom adds a sound: search the 521, or type a name.
+**Learn now** button. A long list comes eight sounds to a page. The box at the bottom adds
+a sound: search the 521, or type a name.
 
 ![The Sounds tab](examples/images/page-sounds.png)
 
