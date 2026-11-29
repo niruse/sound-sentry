@@ -396,10 +396,22 @@ DOOR = {"id": "door", "name": "Door", "source": "general", "enabled": True, "cla
 assert det_mod.listening([DOOR]) == [DOOR]                    # still listened for
 assert list(det_mod.sound_discovery([DOOR], "sound_sentry").values()) == [None]
 assert det_mod.event_types([DOOR]) == ["bark"]
-assert det_mod.BYPASS_WAIT > det_mod.NearMiss.WAIT and det_mod.NearMiss(0.88).wait == det_mod.NearMiss.WAIT
-slow = det_mod.NearMiss(0.88); slow.wait = det_mod.BYPASS_WAIT
-slow.heard(0.8, 100.0)
-assert slow.due(101.2, 0.0, False) is None and slow.due(101.7, 0.0, False) == 0.8
+# a bark is dropped only when its own second is the bypassed sound
+assert 0 < det_mod.BYPASS_WAIT < 1
+GLASS, OWN = {"Glass": 0, "Dog": 1}, {"id": "s_door", "source": "trained", "enabled": True, "ignore": True}
+assert det_mod.same_sound([DOOR], [0.1, 0.9], GLASS) is None            # a dog, not the door
+assert det_mod.same_sound([DOOR], [0.6, 0.9], GLASS) == (DOOR, 0.6)
+assert det_mod.same_sound([dict(DOOR, ignore=False)], [0.6, 0.9], GLASS) is None   # not bypassed
+assert det_mod.same_sound([DOOR, OWN], [0.6, 0.0], GLASS, {"s_door": 0.4}) == (DOOR, 0.6)   # under a half: not sure
+assert det_mod.same_sound([DOOR, OWN], [0.6, 0.0], GLASS, {"s_door": 0.97}) == (OWN, 0.97)
+assert det_mod.same_sound([], [0.6, 0.9], GLASS) is None
+# a bypassed event in which a real bark was heard after all becomes the bark's event
+turned = folder / "turned"
+sentry.note_event(turned, "e1", 0.9, None, 3.0, kind="door", bypassed="door")
+meta = sentry.note_event(turned, "e1", 0.7, 45, 4.5, bypassed=None)
+assert meta["kind"] == "bark" and "bypassed" not in meta and meta["probability"] == 0.7, meta
+assert meta["barks"] == 1 and meta["audio_bark_at"] == 4.5 and meta["direction"] == 45
+assert sentry.note_event(turned, "e1", 0.8, None, 5.0, bypassed=None)["barks"] == 2
 byp = sounds_mod.Sounds(folder / "bypass.json", CATALOG)
 assert byp.get("bark")["ignore"] is False and byp.update("bark", {"ignore": True})[0]["ignore"] is False
 assert byp.update("baby_cry", {"ignore": True})[0]["ignore"] is True

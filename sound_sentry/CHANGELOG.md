@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.0
+- **Bypass is about the sound itself, not the moment.** A bark used to be dropped when a
+  bypassed sound was heard within about three seconds of it, so a real bark next to the
+  door was lost too. Now each confirmed bark is compared by itself: the second around it
+  is shown to the general model, and the bark is dropped only when that second is the
+  bypassed sound. Every other bark is announced as usual.
+- With a bypassed sound switched on a bark is now announced 0.5 s later (it was 1.6 s).
+
 ## 0.22.1
 - **A learned sound stays learned while it is taught more.** When a new learning did not
   pass its check, or old labelled clips were no longer kept, the sound stopped being

@@ -22,8 +22,9 @@ choose, so you can hear and see the moment together.
 - **Collecting examples**: **Record now** keeps the last seconds as an event, and a loud
   sound that nothing recognised is kept too, so you can label it.
 - **Bypass a sound**: teach it the door that sounds like a bark (or pick a sound from the
-  list) and tick **bypass**. When it is heard nothing is announced, a bark at the same
-  moment included; the moment is kept apart, under **Bypassed**, where you can still hear it.
+  list) and tick **bypass**. When it is heard nothing is announced - also not when the
+  bark model takes it for a bark - and the moment is kept apart, under **Bypassed**, where
+  you can still hear it. Real barks are announced as usual.
 - **Missed barks are not lost**: when the bark model gets most of the way to its threshold
   without confirming a bark, the moment is kept as an **almost a bark** event - without a
   notification - so you can hear it, label it, and see what a lower threshold or a louder
@@ -170,9 +171,9 @@ the one event entity (smoke alarm, glass, door bell), and a sound of your own on
 ## How it decides, in short
 - **Bark**: sound is scored in 80 ms windows; a bark is confirmed when 3 of the last 5
   windows pass the threshold (0.88), then rate-limited to 4 events a minute.
-- **Bypassed sounds**: heard the same way, but they make no announcement; a bark within
-  about three seconds of one is dropped with it, and for that a bark waits 1.6 s before it
-  is announced whenever a bypassed sound is switched on.
+- **Bypassed sounds**: heard the same way, but they make no announcement. A bark is
+  dropped only when the second around it is itself a bypassed sound; other barks are
+  announced as usual, half a second later while a bypassed sound is switched on.
 - **Almost a bark**: a window over about two thirds of the threshold with no bark confirmed
   in the next second is kept as an event of its own - no notification, no sensor.
 - **Catalog sounds and your own**: twice a second the general model is shown the last

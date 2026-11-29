@@ -41,7 +41,8 @@ import torch
 import torchaudio
 import torchaudio.transforms as T
 
-from detectors import BYPASS_AROUND, BYPASS_WAIT, NearMiss, Watch, event_types, listening, sound_discovery, worth_asking
+from detectors import (BYPASS_AROUND, BYPASS_WAIT, NearMiss, Watch, event_types, listening, same_sound,
+                       sound_discovery, worth_asking)
 from event_filter import EventFilter
 from second_opinion import HOP, WINDOW
 from training import PER_CLIP, Trainer, loudest, region
@@ -434,8 +435,11 @@ def note_event(folder: Path, event: str, probability: float, direction: int | No
     meta["barks"] = int(meta.get("barks", 0)) + 1
     if bypassed:
         meta["bypassed"] = str(bypassed)
-    elif bypassed is None:
-        meta.pop("bypassed", None)
+    elif bypassed is None and meta.pop("bypassed", None):
+        # something announced was heard in a bypassed event: it is that sound's event now
+        meta.update(kind=kind, probability=0.0, barks=1)
+        if audio_bark_at is not None:
+            meta["audio_bark_at"] = audio_bark_at
     if probability >= float(meta.get("probability") or 0):
         meta["probability"] = round(float(probability), 2)
         meta["direction"] = direction
@@ -1123,7 +1127,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
     near_p = 0.0
     ignoring = False                        # a bypassed sound is being listened for
     ignored_at = 0.0                        # when one was last heard
-    pending: list | None = None             # a bark waiting to hear whether one explains it
+    pending: list | None = None             # a bark waiting to be compared with the bypassed sounds
+    sounds_on: list = []
 
     def fire_bark(p: float, doa: int | None, late: float) -> None:
         """A confirmed bark: its event, the cameras, Home Assistant. late: seconds ago."""
@@ -1295,7 +1300,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                     elif unknown_limit > 0 and background is not None and time.time() - heard_since > 30:
                         if window_db > background + 20 and window_db > -30 and not loud_at:
                             loud_at = time.time()
-                        if loud_at and time.time() - loud_at >= (BYPASS_WAIT if ignoring else 1.0):
+                        if loud_at and time.time() - loud_at >= 1.0:
                             # a second on and still no event of a known sound: unexplained
                             recent_event = time.time() - last_event_at < 5
                             today = dt.date.today().isoformat()
@@ -1311,7 +1316,6 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                 else:
                     RECORD.take(mic["id"])            # a clip is being collected already
                 # -- a bark the model almost confirmed, a second ago, and no event since
-                near.wait = BYPASS_WAIT if ignoring else near.WAIT
                 almost = near.due(time.time(), last_event_at, saving_until is not None or bool(started))
                 if almost is not None and unknown_limit > 0 and time.time() - ignored_at > BYPASS_AROUND:
                     today = dt.date.today().isoformat()
@@ -1343,12 +1347,9 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                         watch.miss(sounds_on)
                     for sound, score in heard_now:
                         if sound.get("ignore"):
-                            # a bypassed sound: nothing is announced. The moment is kept as
-                            # an event apart, and a bark waiting beside it is explained by it.
+                            # a bypassed sound: nothing is announced, the moment is kept as
+                            # an event apart. A bark beside it is judged by itself, below.
                             ignored_at, loud_at = time.time(), 0.0
-                            if pending is not None:
-                                LOG.info("%sA bark (p=%.2f) was %s: bypassed", tag, pending[1], sound["id"])
-                                pending = None
                             if clip_event is None or clip_soft:
                                 event = clip_event or new_event()
                                 last_event_at = time.time()
@@ -1422,16 +1423,33 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                 if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None
                     near.confirmed()
-                    if now - ignored_at < BYPASS_AROUND:
-                        LOG.info("%sA bark (p=%.2f) right after a bypassed sound: bypassed", tag, p)
-                    elif ignoring:
+                    if ignoring and judge.available:
                         if pending is None:
-                            pending = [now, p, doa]      # announced unless a bypassed sound explains it
+                            pending = [now, p, doa]      # announced unless it is a bypassed sound itself
                     else:
                         fire_bark(p, doa, 0.0)
                 if pending is not None and now - pending[0] >= BYPASS_WAIT:
-                    waited, pending = pending, None
-                    fire_bark(waited[1], waited[2], now - waited[0])
+                    # the second with the bark in its middle: is it one of the bypassed sounds?
+                    waited, pending, same = pending, None, None
+                    if len(history) >= 98:
+                        second = np.frombuffer(b"".join(history[-98:]), dtype=np.int16).reshape((-1, CHANNELS))
+                        mono = torch.from_numpy(second.astype(np.float32).mean(axis=1) / 32768.0)
+                        scores, numbers = judge.look(det.resample(mono).numpy()[-WINDOW:])
+                        own = TRAINER.scores(numbers[0]) if TRAINER is not None and len(numbers) else {}
+                        same = same_sound(sounds_on, scores, judge.index, own)
+                    if same is None:
+                        fire_bark(waited[1], waited[2], now - waited[0])
+                    else:
+                        ignored_at, loud_at = now, 0.0
+                        LOG.info("%sA bark (p=%.2f) is %s (%.2f): bypassed", tag, waited[1], same[0]["id"], same[1])
+                        if clip_event is None or clip_soft:
+                            event = clip_event or new_event()
+                            last_event_at = now
+                            note_event(clips, event, same[1], None,
+                                       max(0.0, round(len(history) / 100 - (now - waited[0]), 1)),
+                                       kind=same[0]["id"], microphone=heard_by, bypassed=same[0]["id"])
+                            if opts.get("save_clips", True) and saving_until is None:
+                                saving_until, clip_event, clip_soft = len(history) + after, event, True
                 if saving_until is not None and len(history) >= saving_until:
                     clips.mkdir(parents=True, exist_ok=True)
                     path = clips / f"{clip_event}.wav"

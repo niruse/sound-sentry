@@ -112,10 +112,25 @@ def event_types(sounds: Sequence[dict[str, Any]], learned: Any = ()) -> list[str
                        if s["id"] != "bark" and not s.get("ignore")]
 
 
-# With a bypassed sound switched on, a bark waits this long before it is announced: the
-# general model needs about a second to say "that was the door", and then nothing is.
-BYPASS_WAIT = 1.6
-BYPASS_AROUND = 3.0       # a bypassed sound explains a bark this close to it, seconds
+# With a bypassed sound switched on, a bark waits this long before it is announced. Then
+# the general model is shown the second with the bark in its middle: only when that
+# second itself is the bypassed sound is the bark dropped. Other barks are announced.
+BYPASS_WAIT = 0.5
+BYPASS_AROUND = 3.0       # no "loud sound" / "almost a bark" clip this close to a bypassed one, seconds
+
+
+def same_sound(sounds: Sequence[dict[str, Any]], scores: Sequence[float], index: dict[str, int],
+               own: dict[str, float] | None = None) -> tuple[dict[str, Any], float] | None:
+    """The bypassed sound that one second of sound is, by its own threshold: (sound,
+    score) of the surest, or None when the second is none of them."""
+    best = None
+    for sound in sounds:
+        if not sound.get("ignore"):
+            continue
+        score = sound_score(sound, scores, index, own)
+        if score >= threshold_of(sound) and (best is None or score > best[1]):
+            best = (sound, score)
+    return best
 
 
 class NearMiss:
