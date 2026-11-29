@@ -10,6 +10,10 @@ Pure arithmetic: no audio, no model, no Home Assistant. The tests load it alone.
 """
 from __future__ import annotations
 
+import datetime as dt
+import json
+import threading
+from pathlib import Path
 from typing import Any, Sequence
 
 # A sound is confirmed when HITS of the last LOOKS half-second looks were over its
@@ -170,3 +174,34 @@ class NearMiss:
             return None
         self.last = now
         return p
+
+
+class DayCount:
+    """How many times something happened today, kept in a file so that a restart
+    of the App does not start the day's count again. One count for all microphones."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self.day, self.count = "", 0
+        try:
+            kept = json.loads(path.read_text())
+            self.day, self.count = str(kept["day"]), max(0, int(kept["count"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def take(self, limit: int, today: str | None = None) -> bool:
+        """One more, if today's count is still under the limit."""
+        today = today or dt.date.today().isoformat()
+        with self._lock:
+            if self.day != today:
+                self.day, self.count = today, 0
+            if self.count >= limit:
+                return False
+            self.count += 1
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps({"day": self.day, "count": self.count}))
+            except OSError:
+                pass
+            return True

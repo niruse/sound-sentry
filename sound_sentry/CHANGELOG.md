@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.1
+- **`unknown_noise_per_day` is really per day.** The count of "loud sound" and "almost a
+  bark" clips started again at every restart of the App, so a day with a few restarts
+  kept many more than the limit. The day's count is now kept across restarts, and it is
+  one count for all microphones.
+
 ## 0.23.0
 - **Bypass is about the sound itself, not the moment.** A bark used to be dropped when a
   bypassed sound was heard within about three seconds of it, so a real bark next to the

@@ -41,7 +41,7 @@ import torch
 import torchaudio
 import torchaudio.transforms as T
 
-from detectors import (BYPASS_AROUND, BYPASS_WAIT, NearMiss, Watch, event_types, listening, same_sound,
+from detectors import (BYPASS_AROUND, BYPASS_WAIT, DayCount, NearMiss, Watch, event_types, listening, same_sound,
                        sound_discovery, worth_asking)
 from event_filter import EventFilter
 from second_opinion import HOP, WINDOW
@@ -532,6 +532,8 @@ RECORD = Requests()          # the Record button, per microphone
 MICS: list[dict] = []        # the microphones listened to (set in main)
 GONE_MICS: list[str] = []    # discovery topics of microphones no longer listed
 MIC_ROWS = Path("/data/microphone_rows.json")    # the microphones chosen on the page
+UNEXPLAINED: DayCount | None = None    # today's "loud sound" and "almost a bark" clips; set in capture_loop
+UNEXPLAINED_FILE = Path("/data/unexplained_today.json")
 MIC_GENERAL = {"volume": 0, "gain_db": 0}        # the options' volume and gain, for the page
 RESTART = None               # restarts the App after the choice changed (set in main)
 
@@ -1122,7 +1124,11 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
     watch = Watch()                         # the catalog sounds: which were just heard
     look_at, look_peak = 0.0, -120.0        # the general model looks twice a second
     unknown_limit = max(0, int(opts.get("unknown_noise_per_day", 20) or 0))
-    unknown_day, unknown_count, unknown_last = "", 0, 0.0    # at most that many a day
+    unknown_last = 0.0
+    global UNEXPLAINED
+    if UNEXPLAINED is None:
+        UNEXPLAINED = DayCount(UNEXPLAINED_FILE)       # at most that many a day, restarts included
+    day_count = UNEXPLAINED
     near = NearMiss(threshold)              # barks the model almost confirmed
     near_p = 0.0
     ignoring = False                        # a bypassed sound is being listened for
@@ -1303,13 +1309,9 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                         if loud_at and time.time() - loud_at >= 1.0:
                             # a second on and still no event of a known sound: unexplained
                             recent_event = time.time() - last_event_at < 5
-                            today = dt.date.today().isoformat()
-                            if unknown_day != today:
-                                unknown_day, unknown_count = today, 0
-                            if (not recent_event and unknown_count < unknown_limit
-                                    and time.time() - unknown_last > 60
-                                    and time.time() - ignored_at > BYPASS_AROUND):
-                                unknown_count += 1
+                            if (not recent_event and time.time() - unknown_last > 60
+                                    and time.time() - ignored_at > BYPASS_AROUND
+                                    and day_count.take(unknown_limit)):
                                 unknown_last = time.time()
                                 started = "unknown"
                             loud_at = 0.0
@@ -1318,11 +1320,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                 # -- a bark the model almost confirmed, a second ago, and no event since
                 almost = near.due(time.time(), last_event_at, saving_until is not None or bool(started))
                 if almost is not None and unknown_limit > 0 and time.time() - ignored_at > BYPASS_AROUND:
-                    today = dt.date.today().isoformat()
-                    if unknown_day != today:
-                        unknown_day, unknown_count = today, 0
-                    if unknown_count < unknown_limit:
-                        unknown_count += 1
+                    if day_count.take(unknown_limit):
                         started, near_p, loud_at = "near", almost, 0.0
                 if background is None:
                     background = window_db

@@ -423,6 +423,15 @@ assert sentry.note_event(bf, "20260103-100000", 0.7, None)["bypassed"] == "door"
 assert sentry.list_events(bf)[0]["bypassed"] == "door" and sentry.list_events(bf)[0]["kind"] == "door"
 assert "bypassed" not in sentry.note_event(bf, "20260103-100000", 0.9, 10, bypassed=None)  # a real bark after all
 assert sentry.list_events(bf)[0]["bypassed"] is None
+# the day's count of unexplained clips survives a restart
+count_file = folder / "count" / "today.json"
+day = det_mod.DayCount(count_file)
+assert [day.take(2, "2026-01-01") for _ in range(3)] == [True, True, False]
+assert det_mod.DayCount(count_file).take(2, "2026-01-01") is False          # after a restart: still full
+assert det_mod.DayCount(count_file).take(3, "2026-01-01") is True
+assert det_mod.DayCount(count_file).take(1, "2026-01-02") is True           # a new day
+count_file.write_text("not json")
+assert det_mod.DayCount(count_file).take(1, "2026-01-02") is True and day.take(0, "2026-01-03") is False
 print("settings ok")
 
 # -- events: names, grouping, metadata, pruning
