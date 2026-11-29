@@ -283,7 +283,7 @@ label, or at once with **Learn now**:
   weighing the same). The Sounds tab shows the number. Under that, it is not listened for;
   label more clips - especially of things that are *not* the sound but get mistaken for it.
 - A sound that was learned stays learned while you teach it more. If a later learning does
-  not pass its check, or its labelled clips are no longer kept, the one that passed goes on
+  not pass its check, or you take labels off its clips, the one that passed goes on
   being used - so a bypassed sound goes on being bypassed - until a new one passes. The
   Sounds tab says so.
 - Once it passed and is switched on, it is detected live exactly like a catalog sound:
