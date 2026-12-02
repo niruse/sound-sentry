@@ -27,6 +27,10 @@ GOOD_ENOUGH = 0.75       # share of held-back clips it must get right (averaged 
 PER_CLIP = 3             # the loudest seconds of a clip that are learned from
 BEFORE, AFTER = 3.0, 1.0  # the part of a clip looked at: around the moment the event noted
 WAIT = 20.0              # after a new label: wait this long for more before learning
+# Learning from corrections: an event of a sound that was labelled as something else.
+SURE = 0.8               # a second is dropped only when this sure it is not the sound
+MAX_LOST = 0.05          # of the held-back real seconds, at most this share may be dropped
+MIN_CAUGHT = 0.3         # and at least this share of the wrong ones must be caught
 
 
 def region(length: float, at: float | None) -> tuple[float, float]:
@@ -125,6 +129,58 @@ def learn(examples: dict[str, tuple[str, np.ndarray]], sound_id: str) -> dict[st
     return out
 
 
+def held_back(x: np.ndarray, y: np.ndarray, groups: list[str], folds: int = 5) -> np.ndarray:
+    """Every row's score from a head that never saw its clip (NaN when it could not be held back)."""
+    clips = sorted(set(groups))
+    kind = {c: next(float(y[i]) for i, g in enumerate(groups) if g == c) for c in clips}
+    order = [c for k in (1.0, 0.0) for c in clips if kind[c] == k]
+    groups_arr = np.array(groups)
+    out = np.full(len(groups), np.nan)
+    folds = max(2, min(folds, int(min(sum(kind.values()), len(clips) - sum(kind.values())))))
+    for fold in range(folds):
+        test = np.isin(groups_arr, order[fold::folds])
+        if not test.any() or test.all() or len(set(y[~test])) < 2:
+            continue
+        out[test] = score(fit(x[~test], y[~test]), x[test])
+    return out
+
+
+def learn_correction(examples: dict[str, tuple[str, np.ndarray]], kinds: dict[str, str],
+                     sound_id: str) -> dict[str, Any]:
+    """Learn when an event of a sound is NOT that sound, from the labels people gave.
+
+    right: clips labelled as the sound. wrong: clips of events that the sound started
+    (kinds[clip] == sound_id) and that were labelled as anything else. The head says how
+    sure a second is one of the wrong ones. It is used ("ready") only when, on clips it
+    never saw, it drops at most MAX_LOST of the real seconds and catches at least
+    MIN_CAUGHT of the wrong ones - both at SURE. Otherwise "weak": it decides nothing.
+    """
+    right = [c for c, (label, v) in examples.items() if label == sound_id and len(v)]
+    wrong = [c for c, (label, v) in examples.items()
+             if label != sound_id and kinds.get(c) == sound_id and len(v)]
+    out: dict[str, Any] = {"right": len(right), "wrong": len(wrong), "needed": MIN_EACH,
+                           "state": "collecting", "lost": None, "caught": None, "head": None}
+    if len(right) < MIN_EACH or len(wrong) < MIN_EACH:
+        return out
+    rows, y, groups = [], [], []
+    for clip in wrong + right:
+        for vector in examples[clip][1]:
+            rows.append(vector)
+            y.append(1.0 if clip in wrong else 0.0)
+            groups.append(clip)
+    x, y_arr = np.asarray(rows, dtype=np.float64), np.asarray(y)
+    got = held_back(x, y_arr, groups)
+    seen = ~np.isnan(got)
+    real, false = seen & (y_arr < 0.5), seen & (y_arr > 0.5)
+    if not real.any() or not false.any():
+        return out
+    out["lost"] = round(float((got[real] >= SURE).mean()), 2)
+    out["caught"] = round(float((got[false] >= SURE).mean()), 2)
+    out["head"] = fit(x, y_arr)
+    out["state"] = "ready" if out["lost"] <= MAX_LOST and out["caught"] >= MIN_CAUGHT else "weak"
+    return out
+
+
 def save_head(path: Path, head: dict[str, np.ndarray], facts: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.npz")
@@ -154,7 +210,14 @@ class Trainer:
 
     def __init__(self, folder: Path, labelled: Callable[[], dict[str, str]],
                  vectors: Callable[[str], np.ndarray | None], own_sounds: Callable[[], list[str]],
-                 changed: Callable[[], None] | None = None, log: Callable[[str], None] | None = None) -> None:
+                 changed: Callable[[], None] | None = None, log: Callable[[str], None] | None = None,
+                 kinds: Callable[[], dict[str, str]] | None = None,
+                 corrected: Callable[[], list[str]] | None = None) -> None:
+        # kinds():     -> {clip: the sound that started its event}
+        # corrected(): -> [sound id]  the announced sounds whose corrections are learned from
+        self._kinds, self._corrected = kinds, corrected
+        self._doubt_heads: dict[str, dict[str, np.ndarray]] = {}
+        self._doubt_facts: dict[str, dict[str, Any]] = {}
         self.folder = folder
         self._labelled, self._vectors, self._own, self._changed = labelled, vectors, own_sounds, changed
         self._log = log or (lambda text: None)
@@ -169,6 +232,40 @@ class Trainer:
             loaded = load_head(folder / f"{sound_id}.npz")
             if loaded:
                 self._heads[sound_id], self._facts[sound_id] = loaded
+        for sound_id in (corrected() if corrected is not None else []):
+            loaded = load_head(folder / f"not_{sound_id}.npz")
+            if loaded:
+                self._doubt_heads[sound_id], self._doubt_facts[sound_id] = loaded
+
+    # -- learning from corrections -----------------------------------------------------
+    def doubting(self) -> set[str]:
+        """The announced sounds whose "it is not that" head passed its check."""
+        with self._lock:
+            return {s for s, facts in self._doubt_facts.items()
+                    if facts.get("state") == "ready" and s in self._doubt_heads}
+
+    def doubts(self, vector: np.ndarray) -> dict[str, float]:
+        """How sure one second is NOT each such sound, 0..1 (drop it from SURE up)."""
+        with self._lock:
+            heads = {s: h for s, h in self._doubt_heads.items()
+                     if self._doubt_facts.get(s, {}).get("state") == "ready"}
+        return {s: float(score(h, vector)[0]) for s, h in heads.items() if h["w"].shape[0] == np.size(vector)}
+
+    def corrections(self) -> dict[str, dict[str, Any]]:
+        """For the page: how learning from corrections stands for every announced sound."""
+        if self._corrected is None or self._kinds is None:
+            return {}
+        labelled, kinds = self._labelled(), self._kinds()
+        with self._lock:
+            out = {}
+            for sound_id in self._corrected():
+                facts = dict(self._doubt_facts.get(sound_id) or {"state": "collecting", "lost": None, "caught": None})
+                facts.update({"right": sum(1 for label in labelled.values() if label == sound_id),
+                              "wrong": sum(1 for c, label in labelled.items()
+                                           if label != sound_id and kinds.get(c) == sound_id),
+                              "needed": MIN_EACH, "sure": SURE})
+                out[sound_id] = facts
+        return out
 
     # -- what the listener asks --------------------------------------------------------
     def ready(self) -> set[str]:
@@ -289,6 +386,7 @@ class Trainer:
                           + (f" (right {tried['accuracy']:.0%} of the time in its check)"
                              if tried["accuracy"] is not None else "")
                           + ("; the one learned before stays in use" if kept else ""))
+            self._learn_corrections(examples)
         finally:
             with self._lock:
                 self._busy = False
@@ -298,3 +396,35 @@ class Trainer:
             except Exception as err:  # noqa: BLE001
                 self._log(f"after learning: {err}")
         return done
+
+    def _learn_corrections(self, examples: dict[str, tuple[str, np.ndarray]]) -> None:
+        if self._corrected is None or self._kinds is None:
+            return
+        kinds, wanted = self._kinds(), self._corrected()
+        with self._lock:
+            gone = [s for s in self._doubt_facts if s not in wanted]
+        for sound_id in gone:
+            self._drop_doubt(sound_id)
+        for sound_id in wanted:
+            result = learn_correction(examples, kinds, sound_id)
+            head = result.pop("head")
+            result["trained_at"] = time.strftime("%Y-%m-%d %H:%M")
+            if head is None:
+                self._drop_doubt(sound_id)
+                continue
+            # a head that did not pass decides nothing; it is kept only to say how it stands
+            with self._lock:
+                self._doubt_heads[sound_id], self._doubt_facts[sound_id] = head, result
+            save_head(self.folder / f"not_{sound_id}.npz", head, result)
+            self._log(f"corrections of '{sound_id}': {result['right']} real, {result['wrong']} wrong"
+                      f" -> {result['state']} (on clips it never saw it would drop {result['lost']:.0%}"
+                      f" of the real ones and catch {result['caught']:.0%} of the wrong ones)")
+
+    def _drop_doubt(self, sound_id: str) -> None:
+        with self._lock:
+            self._doubt_heads.pop(sound_id, None)
+            self._doubt_facts.pop(sound_id, None)
+        try:
+            (self.folder / f"not_{sound_id}.npz").unlink()
+        except OSError:
+            pass

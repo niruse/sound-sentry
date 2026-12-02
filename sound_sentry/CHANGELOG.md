@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.27.0
+- **It learns from your corrections, by itself, for every sound.** When an event of a
+  sound (a bark, a door bell, a sound of your own) is labelled as something else, that
+  is a correction. From 8 events labelled as the sound and 8 of its events labelled as
+  something else, the App learns to tell them apart and checks itself on clips it never
+  saw. Only when that check passes (it drops at most 5% of the real ones and catches at
+  least 30% of the wrong ones) does it act: an event that is surely not the sound is not
+  announced and is kept under "Bypassed", marked "judged not ..., from your labels".
+  Label such an event as the sound and it returns to the events and teaches further.
+- The **Sounds** tab says for each sound how this stands: how many labels are missing,
+  or what its check found.
+- `learn_from_corrections` (on by default) turns it off.
+
 ## 0.26.0
 - **Ignore… on an event**: a noise that is not worth an event gets a name of its own and
   the event moves under "Bypassed" at once. Each noise is a sound of its own with bypass

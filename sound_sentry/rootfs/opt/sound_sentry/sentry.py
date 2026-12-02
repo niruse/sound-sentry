@@ -45,7 +45,7 @@ from detectors import (BYPASS_AROUND, BYPASS_WAIT, DayCount, NearMiss, Watch, ev
                        sound_discovery, worth_asking)
 from event_filter import EventFilter
 from second_opinion import HOP, WINDOW
-from training import PER_CLIP, Trainer, loudest, region
+from training import PER_CLIP, SURE, Trainer, loudest, region
 from microphones import (Claims, Recorder, Requests, Stamps, clean_rows, gone_topics, load_rows,
                          mic_discovery, mic_list, save_rows, short_name)
 from second_opinion import Judge, level_db
@@ -598,6 +598,21 @@ def labelled_clips(folder: Path) -> dict[str, str]:
     return {ev["id"]: ev["label"] for ev in list_events(folder) if ev.get("label") and ev.get("audio")}
 
 
+def event_kinds(folder: Path) -> dict[str, str]:
+    """{event: the sound that started it} for every event."""
+    return {ev["id"]: ev["kind"] for ev in list_events(folder)}
+
+
+def corrected_sounds() -> list[str]:
+    """The sounds that are announced: their events' corrections are learned from."""
+    return [s["id"] for s in SOUNDS.all() if s.get("enabled") and not s.get("ignore")]
+
+
+def doubted(mark: object) -> str | None:
+    """The sound an event was judged NOT to be, from its "bypassed" mark; else None."""
+    return mark[4:] if isinstance(mark, str) and mark.startswith("not:") else None
+
+
 def clip_pieces(sound: np.ndarray, at: float | None, rate: int = MODEL_FS) -> list[np.ndarray]:
     """The seconds of a clip a sound is learned from: model-sized windows, half a second
     apart, around the moment the event noted - the loudest few of them.
@@ -671,6 +686,9 @@ def set_label(folder: Path, event: str, label: str | None) -> dict | None:
     else:
         meta["label"] = label
         meta["labelled_at"] = round(time.time())
+        if doubted(meta.get("bypassed")) == label:
+            # the App judged it was not that sound, and is told it was: an event like the others again
+            meta.pop("bypassed", None)
     try:
         path.write_text(json.dumps(meta))
     except OSError as err:
@@ -1146,6 +1164,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
     ignoring = False                        # a bypassed sound is being listened for
     ignored_at = 0.0                        # when one was last heard
     pending: list | None = None             # a bark waiting to be compared with the bypassed sounds
+    doubting_bark = False                   # corrections of barks were learned: every bark is checked
+    doubt: dict[str, float] = {}
     sounds_on: list = []
 
     def fire_bark(p: float, doa: int | None, late: float) -> None:
@@ -1345,6 +1365,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                     learned = learned_now()
                     sounds_on, peak_db = listening(SOUNDS.all(), learned), look_peak
                     ignoring = any(s.get("ignore") for s in sounds_on)
+                    doubting_bark = TRAINER is not None and "bark" in TRAINER.doubting()
                     look_at, look_peak = time.time(), -120.0
                     heard_now = []
                     if sounds_on and worth_asking(peak_db, background) and len(history) >= 98:
@@ -1352,24 +1373,31 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                         mono = torch.from_numpy(second.astype(np.float32).mean(axis=1) / 32768.0)
                         scores, numbers = judge.look(det.resample(mono).numpy()[-WINDOW:])
                         own = TRAINER.scores(numbers[0]) if learned and len(numbers) else {}
+                        doubt = TRAINER.doubts(numbers[0]) if TRAINER is not None and len(numbers) else {}
                         heard_now = watch.update(sounds_on, scores, judge.index, look_at, own)
                     elif sounds_on:
                         watch.miss(sounds_on)
                     for sound, score in heard_now:
-                        if sound.get("ignore"):
+                        unsure = not sound.get("ignore") and doubt.get(sound["id"], 0.0) >= SURE
+                        if sound.get("ignore") or unsure:
                             # a bypassed sound: nothing is announced, the moment is kept as
                             # an event apart. A bark beside it is judged by itself, below.
+                            # The same for a sound that the corrections people gave say this
+                            # second is not ("not:<sound>"): relabelling it teaches further.
+                            mark = f"not:{sound['id']}" if unsure else sound["id"]
+                            if unsure:
+                                score = doubt[sound["id"]]
                             ignored_at, loud_at = time.time(), 0.0
                             if clip_event is None or clip_soft:
                                 event = clip_event or new_event()
                                 last_event_at = time.time()
                                 note_event(clips, event, score, None, round(len(history) / 100, 1),
-                                           kind=sound["id"], microphone=heard_by, bypassed=sound["id"])
-                                LOG.info("%sBYPASSED %s (%.2f): event %s", tag, sound["id"], score, event)
+                                           kind=sound["id"], microphone=heard_by, bypassed=mark)
+                                LOG.info("%sBYPASSED %s (%.2f): event %s", tag, mark, score, event)
                                 if opts.get("save_clips", True) and saving_until is None:
                                     saving_until, clip_event, clip_soft = len(history) + after, event, True
                             else:
-                                LOG.info("%sBYPASSED %s (%.2f), inside event %s", tag, sound["id"], score, clip_event)
+                                LOG.info("%sBYPASSED %s (%.2f), inside event %s", tag, mark, score, clip_event)
                             continue
                         event = clip_event or new_event()
                         last_event_at, loud_at = time.time(), 0.0
@@ -1433,7 +1461,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                 if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None
                     near.confirmed()
-                    if ignoring and judge.available:
+                    if (ignoring or doubting_bark) and judge.available:
                         if pending is None:
                             pending = [now, p, doa]      # announced unless it is a bypassed sound itself
                     else:
@@ -1447,6 +1475,11 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                         scores, numbers = judge.look(det.resample(mono).numpy()[-WINDOW:])
                         own = TRAINER.scores(numbers[0]) if TRAINER is not None and len(numbers) else {}
                         same = same_sound(sounds_on, scores, judge.index, own)
+                        if same is None and TRAINER is not None and len(numbers):
+                            # not a bypassed sound: do the corrections say it is no bark?
+                            unsure_p = TRAINER.doubts(numbers[0]).get("bark", 0.0)
+                            if unsure_p >= SURE:
+                                same = ({"id": "not:bark"}, unsure_p)
                     if same is None:
                         fire_bark(waited[1], waited[2], now - waited[0])
                     else:
@@ -1457,7 +1490,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                             last_event_at = now
                             note_event(clips, event, same[1], None,
                                        max(0.0, round(len(history) / 100 - (now - waited[0]), 1)),
-                                       kind=same[0]["id"], microphone=heard_by, bypassed=same[0]["id"])
+                                       kind=doubted(same[0]["id"]) or same[0]["id"], microphone=heard_by,
+                                       bypassed=same[0]["id"])
                             if opts.get("save_clips", True) and saving_until is None:
                                 saving_until, clip_event, clip_soft = len(history) + after, event, True
                 if saving_until is not None and len(history) >= saving_until:
@@ -1542,6 +1576,7 @@ class Page(BaseHTTPRequestHandler):
                              "catalog": SOUNDS.catalog, "languages": LANGUAGES,
                              "names": {lang: names for lang, names in NAMES.items() if lang in LANGUAGES},
                              "training": TRAINER.status() if TRAINER is not None else {},
+                             "corrections": TRAINER.corrections() if TRAINER is not None else {},
                              "cameras": cams.available() if cams is not None else [],
                              "default_cameras": cams.cams if cams is not None else [],
                              "default_video": bool(cams.record) if cams is not None else False})
@@ -1976,7 +2011,12 @@ def main() -> None:
             lambda clip: clip_vectors(EVENTS, clip, shared["judge"],
                                       lambda mono: resample(torch.from_numpy(mono)).numpy()),
             lambda: [s["id"] for s in SOUNDS.all() if s["source"] == "trained"],
-            changed=mqtt.announce_sounds, log=lambda text: LOG.info("Learning: %s", text))
+            changed=mqtt.announce_sounds, log=lambda text: LOG.info("Learning: %s", text),
+            kinds=lambda: event_kinds(EVENTS),
+            corrected=corrected_sounds if opts.get("learn_from_corrections", True) else None)
+        if TRAINER.doubting():
+            LOG.info("Corrections in use (an event that is surely not the sound is not announced): %s",
+                     sorted(TRAINER.doubting()))
         if TRAINER.ready():
             LOG.info("Learned sounds in use: %s", sorted(TRAINER.ready()))
             mqtt.announce_sounds()

@@ -203,6 +203,10 @@
       learnNow:'Learn now', stLearning:'Learning…',
       stCollecting:(p, n, need) => `To learn it: label at least ${need} clips as this sound and ${need} as anything else. So far ${p} and ${n}.`,
       stReady:(a, p, n) => `Learned from ${p} clips of it and ${n} of other things; right ${a}% of the time in its own check. It is listened for when switched on.`,
+      corrCollecting:(r, w, need) => `Learning from your corrections: it needs ${need} of its events labelled as this sound and ${need} labelled as something else. So far ${r} and ${w}.`,
+      corrWeak:(lost, caught) => `Your corrections are not enough yet to act on: tried on clips it never saw, it would have dropped ${lost}% of the real ones and caught ${caught}% of the wrong ones. Nothing is dropped; keep labelling.`,
+      corrReady:(lost, caught, r, w) => `Learned from your corrections (${r} real, ${w} wrong): an event that is surely not this sound is no longer announced; it is kept under "Bypassed". In its own check it caught ${caught}% of the wrong ones and dropped ${lost}% of the real ones.`,
+      doubtPill:(name) => `judged not ${name}, from your labels`,
       stKept:'The last learning did not pass its check, so the one learned before is still in use.', stWeak:(a) => `Learned, but right only ${a}% of the time in its own check, so it is not listened for yet. Label more clips.`,
       otherSound:'Another sound…', nameIn:'Its name in each language:',
       waveTip:'The clip\'s wave. The orange line is the moment it reacted to. Tap to play from there.',
@@ -251,6 +255,10 @@
       learnNow:'למד עכשיו', stLearning:'לומד…',
       stCollecting:(p, n, need) => `כדי ללמוד אותו: תייג לפחות ${need} קליפים כקול הזה ו-${need} כמשהו אחר. עד עכשיו ${p} ו-${n}.`,
       stReady:(a, p, n) => `נלמד מ-${p} קליפים שלו ו-${n} של דברים אחרים; צודק ב-${a}% מהמקרים בבדיקה העצמית. כשהוא פעיל, מאזינים לו.`,
+      corrCollecting:(r, w, need) => `למידה מהתיקונים שלך: צריך ${need} אירועים שלו שסומנו כצליל הזה ו-${need} שסומנו כמשהו אחר. עד עכשיו ${r} ו-${w}.`,
+      corrWeak:(lost, caught) => `התיקונים שלך עוד לא מספיקים כדי לפעול לפיהם: בבדיקה על קליפים שלא ראה הוא היה מפספס ${lost}% מהאמיתיים ותופס ${caught}% מהשגויים. שום דבר לא מושמט; המשך לסמן.`,
+      corrReady:(lost, caught, r, w) => `נלמד מהתיקונים שלך (${r} אמיתיים, ${w} שגויים): אירוע שבטוח אינו הצליל הזה כבר לא מדווח, והוא נשמר תחת "התעלמנו". בבדיקה שלו הוא תפס ${caught}% מהשגויים ופספס ${lost}% מהאמיתיים.`,
+      doubtPill:(name) => `זוהה כלא ${name}, לפי הסימונים שלך`,
       stKept:'הלמידה האחרונה לא עברה את הבדיקה, ולכן ממשיכים להשתמש במה שנלמד קודם.', stWeak:(a) => `נלמד, אבל צודק רק ב-${a}% מהמקרים בבדיקה העצמית, ולכן עוד לא מאזינים לו. תייג עוד קליפים.`,
       otherSound:'קול אחר…', nameIn:'השם שלו בכל שפה:',
       waveTip:'גל הקול של הקליפ. הקו הכתום הוא הרגע שזוהה. הקש כדי לנגן משם.',
@@ -299,6 +307,10 @@
       learnNow:'Обучить сейчас', stLearning:'Обучение…',
       stCollecting:(p, n, need) => `Чтобы изучить: пометьте не меньше ${need} записей этим звуком и ${need} — чем-то другим. Пока ${p} и ${n}.`,
       stReady:(a, p, n) => `Изучен по ${p} записям этого звука и ${n} других; верен в ${a}% случаев при самопроверке. Если включён — распознаётся.`,
+      corrCollecting:(r, w, need) => `Обучение на ваших исправлениях: нужно ${need} его событий, отмеченных как этот звук, и ${need}, отмеченных как что-то другое. Пока ${r} и ${w}.`,
+      corrWeak:(lost, caught) => `Ваших исправлений пока недостаточно: на клипах, которых он не видел, он пропустил бы ${lost}% настоящих и поймал бы ${caught}% ошибочных. Ничего не отбрасывается; продолжайте отмечать.`,
+      corrReady:(lost, caught, r, w) => `Обучено на ваших исправлениях (${r} настоящих, ${w} ошибочных): событие, которое точно не этот звук, больше не объявляется и хранится в «Пропущенных». В проверке он поймал ${caught}% ошибочных и пропустил ${lost}% настоящих.`,
+      doubtPill:(name) => `распознано как не ${name}, по вашим отметкам`,
       stKept:'Последнее обучение не прошло проверку, поэтому используется предыдущее.', stWeak:(a) => `Изучен, но верен только в ${a}% случаев при самопроверке, поэтому пока не распознаётся. Пометьте больше записей.`,
       otherSound:'Другой звук…', nameIn:'Название на каждом языке:',
       waveTip:'Волна записи. Оранжевая линия — момент срабатывания. Нажмите, чтобы воспроизвести с этого места.',
@@ -879,7 +891,8 @@
       if (ev.kind === 'manual') head.append(el('span', 'pill kind', t('kindManual')));
       else if (ev.kind === 'unknown') head.append(el('span', 'pill kind', t('kindUnknown')));
       else if (ev.kind === 'near') head.append(el('span', 'pill kind', t('kindNear')));
-      if (ev.bypassed) head.append(el('span', 'pill', t('bypassedPill')));
+      if (ev.bypassed && ev.bypassed.startsWith('not:')) head.append(el('span', 'pill', t('doubtPill', labelName(ev.bypassed.slice(4)))));
+      else if (ev.bypassed) head.append(el('span', 'pill', t('bypassedPill')));
       else if (ev.kind && !['bark', 'manual', 'unknown', 'near'].includes(ev.kind)) head.append(el('span', 'pill kind', labelName(ev.kind)));
       if (ev.microphone) head.append(el('span', 'pill', ev.microphone));
       if (ev.probability) head.append(el('span', 'pill', Math.round(ev.probability * 100) + '% ' + t('sure')));
@@ -938,6 +951,7 @@
   });
 
   // ---- sounds -------------------------------------------------------------------------------
+  let corrections = {};                     // per announced sound: what its corrections taught
   let training = {};                        // per sound of your own: how its learning stands
   setInterval(() => { if (tab === 'sounds') loadSounds(); }, 30000);
   function renderSounds() {
@@ -1001,6 +1015,14 @@
         });
         line.append(el('span', '', text + ' '), learn);
         row.append(line);
+      }
+      // every announced sound: what the corrections you gave its events have taught
+      const co = corrections[s.id];
+      if (co && (co.right || co.wrong || co.state !== 'collecting')) {
+        const p100 = v => Math.round((v || 0) * 100);
+        row.append(el('div', 'muted cams', co.state === 'ready' ? t('corrReady', p100(co.lost), p100(co.caught), co.right || 0, co.wrong || 0)
+          : co.state === 'weak' ? t('corrWeak', p100(co.lost), p100(co.caught))
+          : t('corrCollecting', co.right || 0, co.wrong || 0, co.needed || 8)));
       }
       row.append(cameraRow(s));
       box.append(row);
@@ -1128,7 +1150,7 @@
   async function loadSounds() {
     try {
       const j = await (await fetch('api/sounds')).json();
-      sounds = j.sounds; labels = j.labels; catalog = j.catalog || []; training = j.training || {};
+      sounds = j.sounds; labels = j.labels; catalog = j.catalog || []; training = j.training || {}; corrections = j.corrections || {};
       names = j.names || {};
       setLangs(j.languages);
       cameraList = j.cameras || []; defaultCams = j.default_cameras || []; defaultVideo = !!j.default_video;

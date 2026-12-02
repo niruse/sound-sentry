@@ -23,6 +23,12 @@ configuration:
     description: >-
       After each event, ask a general sound model (YAMNet) what it heard - a dog, a
       baby crying, speech... It is shown with the event and decides nothing.
+  learn_from_corrections:
+    name: Learn from corrections
+    description: >-
+      When you label a sound's event as something else, the App learns from it. Once
+      enough events were labelled and its own check passes, an event that is surely
+      not that sound is no longer announced; it is kept under "Bypassed".
   unknown_noise_per_day:
     name: Clips of unrecognised loud sounds (per day)
     description: >-

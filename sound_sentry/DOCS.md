@@ -231,6 +231,17 @@ sound in which nothing was recognised is saved by itself, at most
 `unknown_noise_per_day` times a day (default 20; 0 turns it off). These clips have no
 camera pictures.
 
+**Learning from corrections.** Labelling an event of a sound as something else is a
+correction: a "bark" event that you label Speech, a "door bell" event that you label
+Other. The App learns from them by itself, for every sound that is switched on. It needs
+8 events labelled as the sound and 8 of the sound's events labelled as something else.
+Then it checks itself on clips it never saw, and acts only when it would have dropped at
+most 5% of the real ones and caught at least 30% of the wrong ones. From then on an event
+that is surely not the sound is not announced; it is kept under **Bypassed** with
+"judged not ..., from your labels". Label such an event as the sound and it comes back
+and teaches further. The **Sounds** tab says how this stands for each sound. Until the
+check passes nothing is dropped. `learn_from_corrections: false` turns it off.
+
 **Bypassing a sound.** Some sounds are not worth an alert, and worse, are taken for
 something else: a door closing that the bark model calls a bark. Teach the App that sound
 like any other (add it on the Sounds tab, label events with it until it is learned) and
@@ -349,6 +360,7 @@ not fill the disk.
 - `microphone_volume`, `gain_db`: for every microphone; see "How loud the microphone is".
 - `second_opinion`: see "A second opinion".
 - `unknown_noise_per_day`: see "Teaching it your sounds".
+- `learn_from_corrections`: see "Learning from corrections"; on by default.
 - `languages`: the languages of the App's page - `en`, `he`, `ru`; English alone by
   default. With several, the page gets a language chooser, the list of sounds is searched
   in all of them, and a sound of your own has a box for its name in each (any may stay

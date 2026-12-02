@@ -333,6 +333,46 @@ trainer.request(now=True)
 time.sleep(0.5)
 assert trainer.status()["my_sound"]["learning"] is False
 trainer.forget("my_sound")
+# learning from corrections: events of a sound that were labelled as something else
+rng2 = np.random.default_rng(7)
+real_c, wrong_c = rng2.normal(0, 1, 5) + 4, rng2.normal(0, 1, 5) - 4
+corr = {f"r{i}": ("bark", real_c + rng2.normal(0, 0.3, (3, 5))) for i in range(10)}
+corr.update({f"w{i}": ("speech", wrong_c + rng2.normal(0, 0.3, (3, 5))) for i in range(10)})
+corr.update({f"o{i}": ("speech", rng2.normal(0, 0.3, (3, 5))) for i in range(4)})   # not bark events
+kinds_c = {c: ("near" if c.startswith("o") else "bark") for c in corr}
+few = {c: v for c, v in corr.items() if c in ("r0", "r1", "w0", "w1")}
+got = tr.learn_correction(few, kinds_c, "bark")
+assert got["state"] == "collecting" and got["head"] is None and (got["right"], got["wrong"]) == (2, 2)
+got = tr.learn_correction(corr, kinds_c, "bark")
+assert got["state"] == "ready" and (got["right"], got["wrong"]) == (10, 10), got   # the "near" clips are not its events
+assert got["lost"] == 0 and got["caught"] >= 0.9
+assert tr.score(got["head"], wrong_c)[0] > tr.SURE and tr.score(got["head"], real_c)[0] < 0.2
+# clips that cannot be told apart: it learns, fails its own check, and decides nothing
+mixed = {f"m{i}": ("bark" if i % 2 else "speech", rng2.normal(0, 1, (3, 5))) for i in range(24)}
+got = tr.learn_correction(mixed, {c: "bark" for c in mixed}, "bark")
+assert got["state"] == "weak" and got["head"] is not None, got
+labels_c = {c: label for c, (label, _v) in corr.items()}
+doubter = tr.Trainer(folder / "c", lambda: dict(labels_c), lambda clip: corr[clip][1], lambda: [],
+                     log=lambda text: None, kinds=lambda: dict(kinds_c), corrected=lambda: ["bark", "door"])
+assert doubter.doubting() == set() and doubter.doubts(wrong_c) == {}
+assert doubter.corrections()["bark"]["state"] == "collecting" and doubter.corrections()["bark"]["wrong"] == 10
+doubter.learn_all()
+assert doubter.doubting() == {"bark"} and doubter.doubts(wrong_c)["bark"] > tr.SURE > doubter.doubts(real_c)["bark"]
+assert doubter.corrections()["door"] == {"state": "collecting", "lost": None, "caught": None, "right": 0,
+                                         "wrong": 0, "needed": 8, "sure": tr.SURE}
+assert doubter.doubts(np.zeros(7)) == {}
+# it is in use at once after a restart, and goes when the labels no longer support it
+assert tr.Trainer(folder / "c", lambda: dict(labels_c), lambda clip: corr[clip][1], lambda: [], log=lambda text: None,
+                  kinds=lambda: dict(kinds_c), corrected=lambda: ["bark"]).doubting() == {"bark"}
+for clip in [c for c in labels_c if c.startswith("w")][:5]:
+    del labels_c[clip]
+doubter.learn_all()
+assert doubter.doubting() == set() and not (folder / "c" / "not_bark.npz").exists()
+# switched off: nothing is learned from corrections
+off = tr.Trainer(folder / "c2", lambda: {c: lab_c for c, (lab_c, _v) in corr.items()}, lambda clip: corr[clip][1], lambda: [],
+                 log=lambda text: None)
+off.learn_all()
+assert off.doubting() == set() and off.corrections() == {}
 assert not (folder / "my_sound.npz").exists() and trainer.ready() == set()
 # the pieces of a clip that are learned from
 sound_clip = np.zeros(30 * 16000, dtype=np.float32)
@@ -527,6 +567,14 @@ assert labelled == {"20260201-130000": None, "20260201-120000": None,
 assert "label" not in sentry.set_label(lab, "20260201-110000", None)     # taken off again
 assert sentry.set_label(lab, "20260201-110000", "other")["label"] == "other"
 sentry.set_label(lab, "20260201-120000", None)                            # unlabelled, has a JSON now
+# an event the corrections judged "not a bark": labelling it bark brings it back; another label keeps it apart
+import json as json_c  # noqa: E402,I001
+(lab / "20260201-140000.json").write_text(json_c.dumps({"kind": "bark", "bypassed": "not:bark"}))
+assert sentry.doubted("not:bark") == "bark" and sentry.doubted("s_1") is None and sentry.doubted(None) is None
+assert sentry.set_label(lab, "20260201-140000", "other").get("bypassed") == "not:bark"
+assert "bypassed" not in sentry.set_label(lab, "20260201-140000", "bark")
+assert sentry.event_kinds(lab)["20260201-140000"] == "bark"
+(lab / "20260201-140000.json").unlink()
 # keep the newest 1: 130000 stays whole, 120000 (unlabelled) goes, the two labelled keep clip + JSON
 assert sentry.prune_events(lab, 1) == 1
 left = sorted(f.name for f in lab.iterdir())
