@@ -193,6 +193,9 @@ the one event entity (smoke alarm, glass, door bell), and a sound of your own on
 - **Bypassed sounds**: heard the same way, but they make no announcement. A bark is
   dropped only when the second around it is itself a bypassed sound; other barks are
   announced as usual, half a second later while a bypassed sound is switched on.
+- **Thunder is no bark** (0.28.0): every bark waits half a second, and the general
+  model is shown the second around it. When it hears thunder or a bang (explosion,
+  fireworks…) more than a dog, the bark is bypassed and not announced (`reject_thunder`).
 - **Almost a bark**: a window over about two thirds of the threshold with no bark confirmed
   in the next second is kept as an event of its own - no notification, no sensor.
 - **Catalog sounds and your own**: twice a second the general model is shown the last
