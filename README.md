@@ -196,6 +196,8 @@ the one event entity (smoke alarm, glass, door bell), and a sound of your own on
 - **Thunder is no bark** (0.28.0): every bark waits half a second, and the general
   model is shown the second around it. When it hears thunder or a bang (explosion,
   fireworks…) more than a dog, the bark is bypassed and not announced (`reject_thunder`).
+- **Talk and music are no bark** (0.29.0): the same check drops a bark that is clearly
+  people talking or music and hardly a dog (`reject_voices`).
 - **Almost a bark**: a window over about two thirds of the threshold with no bark confirmed
   in the next second is kept as an event of its own - no notification, no sensor.
 - **Catalog sounds and your own**: twice a second the general model is shown the last

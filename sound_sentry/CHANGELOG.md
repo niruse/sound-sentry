@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.29.0
+- **People talking and music are no bark.** On the evening of 11 Dec, 35 of the 36 barks
+  were talk and a television: the bark model scores them above its threshold. Now the
+  second around each bark is also checked for speech (0.4 or more) and music (0.33 or
+  more). When either is that high and the dog score is under 0.2, the bark is not
+  announced. It is kept under "Bypassed" as "judged not a bark", and labelling it a bark
+  brings it back.
+- Tested on the labelled clips from 28 Nov to 12 Dec: it lost none of the 20 real barks
+  and caught 11 of the 22 wrong ones. On 11 Dec it would have dropped 13 of the 34
+  unlabelled barks. The rest are quieter talk, and labelling those teaches
+  "learn from corrections".
+- `reject_voices` (on by default) turns it off.
+
 ## 0.28.0
 - **Thunder is no bark.** The bark model was trained on one dog and takes any sharp,
   loud sound for a bark. Now every bark waits half a second and the second around it is

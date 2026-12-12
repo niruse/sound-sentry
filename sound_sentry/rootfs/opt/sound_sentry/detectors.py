@@ -160,6 +160,33 @@ def not_a_dog(scores: Sequence[float], index: dict[str, int],
     return None
 
 
+# People talking, a television, music: the bark model takes much of it for a bark (seen
+# 11-12 Dec 2026: 35 of 36 evening "barks" were talk and music). With "reject_voices"
+# on, a bark is not announced when the second around it is clearly speech or music and
+# hardly a dog. Measured on the labelled clips of 28 Nov - 12 Dec: 0 of 20 real barks
+# lost, 11 of 22 wrong ones caught. Real barks reached speech 0.33 and music 0.26.
+SPEECH = ("Speech", "Child speech, kid speaking", "Conversation", "Narration, monologue",
+          "Babbling", "Shout", "Laughter", "Chatter", "Crowd", "Whispering", "Yell",
+          "Children shouting")
+MUSIC = ("Music", "Singing", "Musical instrument", "Choir", "Opera", "Pop music",
+         "Television", "Radio")
+SPEECH_MIN, MUSIC_MIN = 0.4, 0.33
+DOG_MAX = 0.2              # a second the general model hears as a dog this much is kept
+
+
+def voices(scores: Sequence[float], index: dict[str, int]) -> tuple[str, float] | None:
+    """(class, score) when one second is speech or music and hardly a dog. Else None."""
+    def score(name: str) -> float:
+        return float(scores[index[name]]) if name in index else 0.0
+    if max(score(n) for n in DOG_CLASSES) >= DOG_MAX:
+        return None
+    talk, tune = max(SPEECH, key=score), max(MUSIC, key=score)
+    for name, least in sorted(((talk, SPEECH_MIN), (tune, MUSIC_MIN)), key=lambda x: -score(x[0])):
+        if score(name) >= least:
+            return name, round(score(name), 2)
+    return None
+
+
 class NearMiss:
     """A bark the model almost confirmed: a window well up towards the threshold that
     no event followed. Such a moment is kept as a clip, so a missed bark can be heard,

@@ -29,6 +29,12 @@ configuration:
       Before a bark is announced, the second around it is shown to the general sound
       model (YAMNet). When that second is thunder or a bang (explosion, fireworks)
       more than it is a dog, the bark is kept under "Bypassed" and not announced.
+  reject_voices:
+    name: Talk and music are no bark
+    description: >-
+      Before a bark is announced, the second around it is shown to the general sound
+      model. When that second is clearly people talking or music (a television, a
+      radio) and hardly a dog, the bark is kept under "Bypassed" and not announced.
   learn_from_corrections:
     name: Learn from corrections
     description: >-

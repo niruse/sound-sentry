@@ -218,6 +218,14 @@ around it is shown to the general model. When that second is thunder or a bang
 and more than it is a dog, the bark is not announced. It is kept under "Bypassed",
 marked "judged not a bark". The log says `A bark (p=…) sounds like Thunder (…)`.
 
+### Talk and music are no bark
+
+The bark model also takes people talking, a television or music for barks. With
+`reject_voices` on (the default), the same half-second check drops a bark when the
+general model hears speech at 0.4 or more, or music at 0.33 or more, and a dog at
+under 0.2. On the clips labelled so far it lost no real bark and caught half of the
+wrong ones. Label the rest: "learn from corrections" learns them.
+
 ## Teaching it your sounds
 The bundled model was trained on a handful of recordings of its author's dog. In another
 home it can take other sharp sounds for a bark — a crying baby, for one. What fixes that
@@ -369,6 +377,7 @@ not fill the disk.
 - `microphone_volume`, `gain_db`: for every microphone; see "How loud the microphone is".
 - `second_opinion`: see "A second opinion".
 - `reject_thunder`: see "Thunder is no bark" (on by default).
+- `reject_voices`: see "Talk and music are no bark" (on by default).
 - `unknown_noise_per_day`: see "Teaching it your sounds".
 - `learn_from_corrections`: see "Learning from corrections"; on by default.
 - `languages`: the languages of the App's page - `en`, `he`, `ru`; English alone by

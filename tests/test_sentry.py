@@ -457,6 +457,15 @@ assert det_mod.not_a_dog([0.0, 0.0, 0.1, 0.05, 0.0, 0.9], TIX) is None          
 assert det_mod.not_a_dog([0.0, 0.0, 0.0, 0.0, 0.35, 0.0], TIX) == ("Explosion", 0.35)
 assert det_mod.not_a_dog([0.0, 0.0, 0.3, 0.0, 0.0, 0.0], {"Speech": 5}) is None  # classes missing
 assert sentry.load_options()["reject_thunder"] is True
+# -- talk and music are no bark
+VIX = {"Dog": 0, "Speech": 1, "Music": 2, "Television": 3}
+assert det_mod.voices([0.0, 0.5, 0.1, 0.0], VIX) == ("Speech", 0.5)
+assert det_mod.voices([0.0, 0.1, 0.4, 0.0], VIX) == ("Music", 0.4)
+assert det_mod.voices([0.0, 0.33, 0.26, 0.0], VIX) is None       # as loud as real barks got
+assert det_mod.voices([0.25, 0.9, 0.9, 0.0], VIX) is None        # the model hears a dog too
+assert det_mod.voices([0.0, 0.45, 0.6, 0.0], VIX) == ("Music", 0.6)   # the surer of the two
+assert det_mod.voices([0.0, 0.0, 0.0, 0.35], VIX) == ("Television", 0.35)
+assert sentry.load_options()["reject_voices"] is True
 # a bypassed event in which a real bark was heard after all becomes the bark's event
 turned = folder / "turned"
 sentry.note_event(turned, "e1", 0.9, None, 3.0, kind="door", bypassed="door")

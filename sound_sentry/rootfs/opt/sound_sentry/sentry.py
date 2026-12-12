@@ -42,7 +42,7 @@ import torchaudio
 import torchaudio.transforms as T
 
 from detectors import (BYPASS_AROUND, BYPASS_WAIT, DayCount, NearMiss, Watch, event_types, listening, not_a_dog,
-                       same_sound, sound_discovery, worth_asking)
+                       same_sound, voices, sound_discovery, worth_asking)
 from event_filter import EventFilter
 from second_opinion import HOP, WINDOW
 from training import PER_CLIP, SURE, Trainer, loudest, region
@@ -67,6 +67,7 @@ def load_options() -> dict:
             "cameras": [], "camera_record_seconds": 0, "camera_cooldown_seconds": 30,
             "video_with_sound": True,
             "microphone_volume": 0, "gain_db": 0, "second_opinion": True, "reject_thunder": True,
+            "reject_voices": True,
             "unknown_noise_per_day": 20, "languages": ["en"],
             "confirm_hits": 3, "confirm_windows": 5, "barking_seconds": 10,
             "min_seconds_between_events": 1, "max_events_per_minute": 4}
@@ -1116,6 +1117,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
     heard_by = mic["name"] or None
     opinion = bool(opts.get("second_opinion", True))
     no_thunder = opts.get("reject_thunder", True) is not False   # thunder is no bark
+    no_voices = opts.get("reject_voices", True) is not False     # nor is talk or music
 
     def tell(key: str, value: str) -> None:
         """A value of this microphone: to the page, and to its sensors."""
@@ -1462,7 +1464,7 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                 if sum(recent) >= cfg["confirm_hits"] and ef.fire():   # the original: 3 of 5
                     doa = det.direction(stereo) if has_direction else None
                     near.confirmed()
-                    if (ignoring or doubting_bark or no_thunder) and judge.available:
+                    if (ignoring or doubting_bark or no_thunder or no_voices) and judge.available:
                         if pending is None:
                             pending = [now, p, doa]      # announced unless it is a bypassed sound itself
                     else:
@@ -1487,6 +1489,12 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                             if bang is not None:
                                 LOG.info("%sA bark (p=%.2f) sounds like %s (%.2f)", tag, waited[1], *bang)
                                 same = ({"id": "not:bark"}, bang[1])
+                        if same is None and no_voices:
+                            # people talking, a television, music - and hardly a dog
+                            talk = voices(scores, judge.index)
+                            if talk is not None:
+                                LOG.info("%sA bark (p=%.2f) sounds like %s (%.2f)", tag, waited[1], *talk)
+                                same = ({"id": "not:bark"}, talk[1])
                     if same is None:
                         fire_bark(waited[1], waited[2], now - waited[0])
                     else:
