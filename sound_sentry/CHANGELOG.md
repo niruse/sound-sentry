@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.28.0
+- **Thunder is no bark.** The bark model was trained on one dog and takes any sharp,
+  loud sound for a bark. Now every bark waits half a second and the second around it is
+  shown to the general sound model (YAMNet). When that second is thunder or a bang
+  (thunderstorm, explosion, boom, fireworks, firecracker, gunshot, rumble) at 0.2 or
+  more, and more than it is a dog, the bark is not announced. It is kept under
+  "Bypassed" as "judged not a bark", and labelling it a bark brings it back. A dog
+  barking during a storm is still announced, because the dog scores higher there.
+- `reject_thunder` (on by default) turns it off. Barks are announced half a second later.
 ## 0.27.0
 - **It learns from your corrections, by itself, for every sound.** When an event of a
   sound (a bark, a door bell, a sound of your own) is labelled as something else, that

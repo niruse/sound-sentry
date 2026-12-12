@@ -23,6 +23,12 @@ configuration:
     description: >-
       After each event, ask a general sound model (YAMNet) what it heard - a dog, a
       baby crying, speech... It is shown with the event and decides nothing.
+  reject_thunder:
+    name: Thunder is no bark
+    description: >-
+      Before a bark is announced, the second around it is shown to the general sound
+      model (YAMNet). When that second is thunder or a bang (explosion, fireworks)
+      more than it is a dog, the bark is kept under "Bypassed" and not announced.
   learn_from_corrections:
     name: Learn from corrections
     description: >-

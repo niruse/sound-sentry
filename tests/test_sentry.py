@@ -449,6 +449,14 @@ assert det_mod.same_sound([dict(DOOR, ignore=False)], [0.6, 0.9], GLASS) is None
 assert det_mod.same_sound([DOOR, OWN], [0.6, 0.0], GLASS, {"s_door": 0.4}) == (DOOR, 0.6)   # under a half: not sure
 assert det_mod.same_sound([DOOR, OWN], [0.6, 0.0], GLASS, {"s_door": 0.97}) == (OWN, 0.97)
 assert det_mod.same_sound([], [0.6, 0.9], GLASS) is None
+# -- thunder is no bark
+TIX = {"Dog": 0, "Bark": 1, "Thunder": 2, "Thunderstorm": 3, "Explosion": 4, "Speech": 5}
+assert det_mod.not_a_dog([0.0, 0.0, 0.45, 0.3, 0.0, 0.0], TIX) == ("Thunder", 0.45)
+assert det_mod.not_a_dog([0.6, 0.4, 0.45, 0.0, 0.0, 0.0], TIX) is None          # a dog in a storm
+assert det_mod.not_a_dog([0.0, 0.0, 0.1, 0.05, 0.0, 0.9], TIX) is None          # too unsure; speech is not thunder
+assert det_mod.not_a_dog([0.0, 0.0, 0.0, 0.0, 0.35, 0.0], TIX) == ("Explosion", 0.35)
+assert det_mod.not_a_dog([0.0, 0.0, 0.3, 0.0, 0.0, 0.0], {"Speech": 5}) is None  # classes missing
+assert sentry.load_options()["reject_thunder"] is True
 # a bypassed event in which a real bark was heard after all becomes the bark's event
 turned = folder / "turned"
 sentry.note_event(turned, "e1", 0.9, None, 3.0, kind="door", bypassed="door")

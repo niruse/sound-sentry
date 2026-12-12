@@ -137,6 +137,29 @@ def same_sound(sounds: Sequence[dict[str, Any]], scores: Sequence[float], index:
     return best
 
 
+# The bark model takes any sharp loud sound for a bark - a thunder clap among them. So,
+# when "reject_thunder" is on, every bark waits BYPASS_WAIT and the second around it is
+# shown to the general model: when that second is thunder (or a bang like it) more than
+# it is a dog, the bark is kept as a clip but not announced.
+NOT_DOG = ("Thunder", "Thunderstorm", "Explosion", "Boom", "Fireworks", "Firecracker",
+           "Gunshot, gunfire", "Rumble")
+NOT_DOG_MIN = 0.2          # the general model must be at least this sure of the thunder
+DOG_CLASSES = ("Dog", "Bark", "Yip", "Howl", "Bow-wow", "Growling", "Whimper (dog)")
+
+
+def not_a_dog(scores: Sequence[float], index: dict[str, int],
+              minimum: float = NOT_DOG_MIN) -> tuple[str, float] | None:
+    """(class, score) when one second of sound is thunder or a bang rather than a dog:
+    the surest of NOT_DOG, at least `minimum`, and above every dog class. Else None."""
+    def score(name: str) -> float:
+        return float(scores[index[name]]) if name in index else 0.0
+    best = max(NOT_DOG, key=score)
+    dog = max(score(n) for n in DOG_CLASSES)
+    if score(best) >= minimum and score(best) > dog:
+        return best, round(score(best), 2)
+    return None
+
+
 class NearMiss:
     """A bark the model almost confirmed: a window well up towards the threshold that
     no event followed. Such a moment is kept as a clip, so a missed bark can be heard,

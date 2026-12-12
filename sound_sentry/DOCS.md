@@ -209,6 +209,15 @@ On the original project's sample it never took silence for a dog, but it also mi
 about half of the barks, so it is better at "this was not a dog" than at finding them.
 It runs once per event and takes a few milliseconds. `second_opinion: false` turns it off.
 
+### Thunder is no bark
+
+The bark model takes any sharp, loud sound for a bark, and thunder is one of them. With
+`reject_thunder` on (the default), every bark waits half a second. Then the second
+around it is shown to the general model. When that second is thunder or a bang
+(thunderstorm, explosion, boom, fireworks, firecracker, gunshot, rumble) at 0.2 or more,
+and more than it is a dog, the bark is not announced. It is kept under "Bypassed",
+marked "judged not a bark". The log says `A bark (p=…) sounds like Thunder (…)`.
+
 ## Teaching it your sounds
 The bundled model was trained on a handful of recordings of its author's dog. In another
 home it can take other sharp sounds for a bark — a crying baby, for one. What fixes that
@@ -359,6 +368,7 @@ not fill the disk.
 ## Options
 - `microphone_volume`, `gain_db`: for every microphone; see "How loud the microphone is".
 - `second_opinion`: see "A second opinion".
+- `reject_thunder`: see "Thunder is no bark" (on by default).
 - `unknown_noise_per_day`: see "Teaching it your sounds".
 - `learn_from_corrections`: see "Learning from corrections"; on by default.
 - `languages`: the languages of the App's page - `en`, `he`, `ru`; English alone by
