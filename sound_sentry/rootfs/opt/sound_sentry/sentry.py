@@ -44,6 +44,7 @@ import torchaudio.transforms as T
 from detectors import (BYPASS_AROUND, BYPASS_WAIT, DayCount, NearMiss, Watch, event_types, listening, not_a_dog,
                        same_sound, voices, sound_discovery, worth_asking)
 from event_filter import EventFilter
+from longrec import LongRecording
 from second_opinion import HOP, WINDOW
 from training import PER_CLIP, SURE, Trainer, loudest, region
 from microphones import (Claims, Recorder, Requests, Stamps, clean_rows, gone_topics, load_rows,
@@ -188,6 +189,7 @@ class Mqtt:
             c.username_pw_set(info.get("username"), info.get("password"))
             c.will_set(f"{self.BASE}/status", "offline", retain=True)
             c.on_connect = lambda *a, **k: self._announce()
+            c.on_message = self._message
             c.connect_async(info["host"], int(info.get("port", 1883)))
             c.loop_start()
             self.client = c
@@ -203,6 +205,21 @@ class Mqtt:
                                      headers={"Authorization": f"Bearer {token}"})
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.load(r).get("data")
+
+    def _message(self, client, userdata, msg) -> None:
+        """Home Assistant's long-recording switch."""
+        if msg.topic != f"{self.BASE}/long_recording/set" or LONGREC is None:
+            return
+        want = msg.payload.decode(errors="replace").strip().upper()
+        threading.Thread(target=long_switch, args=(want == "ON",), daemon=True).start()
+
+    def long_state(self) -> None:
+        if LONGREC is None:
+            return
+        st = LONGREC.status()
+        self.publish("long_recording", "ON" if st["on"] else "OFF")
+        self.publish("long_recording/minutes", str(st["minutes"]))
+        self.publish("long_recording/attributes", st)
 
     def _announce(self) -> None:
         dev = {"identifiers": ["sound_sentry"], "name": "Sound Sentry",
@@ -242,6 +259,17 @@ class Mqtt:
                 "name": "Bark", "unique_id": "sound_sentry_bark_event",
                 "state_topic": f"{self.BASE}/event",
                 "event_types": event_types(SOUNDS.all(), learned_now())},
+            "switch/sound_sentry/long_recording/config": {
+                "name": "Long recording", "unique_id": "sound_sentry_long_recording",
+                "command_topic": f"{self.BASE}/long_recording/set",
+                "state_topic": f"{self.BASE}/long_recording",
+                "json_attributes_topic": f"{self.BASE}/long_recording/attributes",
+                "icon": "mdi:record-rec"},
+            "sensor/sound_sentry/long_recording_minutes/config": {
+                "name": "Long recording minutes", "unique_id": "sound_sentry_long_recording_minutes",
+                "state_topic": f"{self.BASE}/long_recording/minutes", "unit_of_measurement": "min",
+                "json_attributes_topic": f"{self.BASE}/long_recording/attributes",
+                "icon": "mdi:timer-outline"},
             "image/sound_sentry/last_bark_picture/config": {
                 "name": "Last bark picture", "unique_id": "sound_sentry_last_bark_picture",
                 "image_topic": f"{self.BASE}/picture", "content_type": "image/jpeg",
@@ -261,6 +289,8 @@ class Mqtt:
             self.client.publish(f"homeassistant/{topic}", json.dumps(
                 {**cfg, **avail, "device": {"identifiers": ["sound_sentry"]}}), retain=True)
         self.client.publish(f"{self.BASE}/status", "online", retain=True)
+        self.client.subscribe(f"{self.BASE}/long_recording/set")
+        self.long_state()
         self.announce_sounds(with_event=False)
         for row in STATE.mic_rows():
             for key in ("microphone", "level"):
@@ -537,6 +567,17 @@ UNEXPLAINED: DayCount | None = None    # today's "loud sound" and "almost a bark
 UNEXPLAINED_FILE = Path("/data/unexplained_today.json")
 MIC_GENERAL = {"volume": 0, "gain_db": 0}        # the options' volume and gain, for the page
 RESTART = None               # restarts the App after the choice changed (set in main)
+LONGREC: LongRecording | None = None    # the long recording, Start to Stop (set in main)
+
+
+def long_switch(on: bool) -> dict:
+    """Start or stop the long recording on every microphone listened to."""
+    if LONGREC is None:
+        return {"on": False, "why": "not ready"}
+    if on:
+        return LONGREC.start([(m["id"], re.sub(r"[^\w-]+", "-", m["name"] or "").strip("-"))
+                              for m in MICS] or [("main", "")])
+    return LONGREC.stop()
 
 
 def restart_self() -> None:
@@ -1324,6 +1365,8 @@ def capture_loop(det: Detector, mqtt: Mqtt, opts: dict, mic: dict | None = None,
                     if source not in real_sources():
                         raise OSError(f"{source} is gone")
                 history.append(data)
+                if LONGREC is not None:
+                    LONGREC.feed(mic["id"], data)
                 if saving_until is None and len(history) > before:
                     del history[:len(history) - before]
                 block.append(data)
@@ -1607,6 +1650,10 @@ class Page(BaseHTTPRequestHandler):
             event = self.path.partition("id=")[2].split("&")[0]
             known = bool(EVENT_RE.match(event + ".wav")) and (EVENTS / f"{event}.wav").is_file()
             self._json(200, {"scores": TRAINER.like(event) if known and TRAINER is not None else {}})
+        elif path.endswith("/api/longrec") or path == "/api/longrec":
+            st = LONGREC.status() if LONGREC is not None else {"on": False}
+            rec = LONGREC.recordings() if LONGREC is not None else []
+            self._send(200, "application/json", json.dumps({**st, "recordings": rec}).encode())
         elif path.endswith("/api/events") or path == "/api/events":
             self._send(200, "application/json", json.dumps(list_events(EVENTS)).encode())
         elif "/media/" in path or path.startswith("media/"):
@@ -1639,7 +1686,7 @@ class Page(BaseHTTPRequestHandler):
             self._send(403, "text/plain", b"only through Home Assistant")
             return
         path = self.path.split("?")[0].rstrip("/")
-        route = next((r for r in ("label", "sounds", "record", "train", "microphones")
+        route = next((r for r in ("label", "sounds", "record", "train", "microphones", "longrec")
                       if path.endswith("/api/" + r)), None)
         if route is None:
             self._send(404, "text/plain", b"not found")
@@ -1668,6 +1715,12 @@ class Page(BaseHTTPRequestHandler):
         elif route == "record":
             RECORD.ask([m["id"] for m in MICS] or ["main"])
             self._json(200, {"ok": True})
+        elif route == "longrec":
+            if not isinstance(body.get("on"), bool):
+                self._json(400, {"ok": False, "error": "on: true or false"})
+                return
+            st = long_switch(body["on"])
+            self._json(200, {"ok": st.get("on") == body["on"], **st})
         elif route == "microphones":
             rows = clean_rows(body.get("rows"))
             if rows is None:
@@ -2008,7 +2061,15 @@ def main() -> None:
         LOG.info("Microphones%s: %s", " chosen" if opts.get("microphones") else " (all that were found)",
                  [f"{m['name']} ('{m['device']}')" for m in MICS])
     det = Detector()
+    global LONGREC  # noqa: PLW0603 - fed by the listeners, switched by MQTT and the page
+    holder: dict = {}
+    LONGREC = LongRecording(EVENTS / "recordings", FS, CHANNELS, ffmpeg_exe,
+                            max_minutes=int(opts.get("long_record_max_minutes", 240) or 240),
+                            keep=int(opts.get("long_record_keep", 20) or 0),
+                            log=lambda text: LOG.info("Long recording: %s", text),
+                            changed=lambda: holder["mqtt"].long_state() if "mqtt" in holder else None)
     mqtt = Mqtt()
+    holder["mqtt"] = mqtt
     Page.mqtt = mqtt
     result = self_test(det, float(opts.get("threshold", 0.88)))
     summary = (f"found {result['found']}/{result['barks']} barks, {result['false_alarms']} false alarms"

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.30.0
+- **Long recording.** A new switch in Home Assistant, **Long recording**, records every
+  microphone without a break from when it is switched on until it is switched off. Each
+  microphone gets one MP3 file (about 22 MB an hour) in Media, `sound_sentry/recordings`.
+  The bark detection and the events go on as before while it records.
+- It stops by itself after `long_record_max_minutes` (240 by default) or when less than
+  1 GB is free on the disk, so a forgotten switch does not fill it. The newest
+  `long_record_keep` recordings (20) are kept.
+- **Long recording minutes** (sensor) shows how long it has been recording; its attributes
+  hold the file names and why the last one stopped. The page has `api/longrec` too.
+
 ## 0.29.0
 - **People talking and music are no bark.** On the evening of 11 Dec, 35 of the 36 barks
   were talk and a television: the bark model scores them above its threshold. Now the

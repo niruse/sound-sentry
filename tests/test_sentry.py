@@ -917,6 +917,60 @@ assert post("/api/microphones", {"rows": "x"})[0] == 400 and post("/api/micropho
 assert post("/api/microphones", {"rows": [{}] * 9})[0] == 400
 assert post("/api/microphones", {"rows": []})[0] == 200 and mics_mod.load_rows(sentry.MIC_ROWS) == []
 assert mics_mod.load_rows(folder / "none.json") is None
+# -- the long recording: Start to Stop, the page's door and its own limits
+import longrec as longrec_mod  # noqa: E402
+import wave as wave_mod  # noqa: E402
+clock = [1_800_000_000.0]
+told = []
+lr = longrec_mod.LongRecording(folder / "recordings", 44_100, 2, lambda: None, max_minutes=2, keep=2,
+                               log=lambda t: None, changed=lambda: told.append(1), clock=lambda: clock[0],
+                               free=lambda p: 10**12)
+sentry.LONGREC = lr
+sentry.MICS = [{"id": "main", "name": "", "listed": False, "first": True}]
+st, rec = post("/api/longrec", {"on": True})
+assert st == 200 and rec["ok"] and rec["on"] and rec["files"][0].endswith(".wav"), rec
+lr.feed("main", b"\x01\x00" * 882)                # 10 ms of stereo
+lr.feed("other", b"\x01\x00" * 882)               # a microphone it was not started for: ignored
+clock[0] += 61
+assert json.loads(get("/api/longrec")[2])["minutes"] == 1.0
+assert post("/api/longrec", {"on": "yes"})[0] == 400
+st, rec = post("/api/longrec", {"on": False})
+assert st == 200 and not rec["on"] and rec["last"]["minutes"] == 1.0 and told, rec
+with wave_mod.open(str(folder / "recordings" / rec["last"]["files"][0])) as w:
+    assert w.getnframes() == 441 and w.getnchannels() == 2
+listed = json.loads(get("/api/longrec")[2])["recordings"]
+assert len(listed) == 1 and not listed[0]["recording"]
+# it stops by itself after the longest time
+lr.start([("main", "")]); clock[0] += 121; lr._checked = 0; lr.feed("main", b"\x00\x00" * 882)
+time.sleep(0.5)
+assert not lr.on and "longest" in lr.why
+# two microphones: a file each, named after the microphone; only the newest 2 are kept
+for i in range(3):
+    clock[0] += 5
+    lr.start([("a", "Yard"), ("b", "Salon")]); lr.stop()
+names = sorted(r["file"] for r in lr.recordings())
+assert len(names) == 4 and all(n.endswith(("_Yard.wav", "_Salon.wav")) for n in names), names
+# a full disk: not started
+full = longrec_mod.LongRecording(folder / "rec2", 44_100, 2, lambda: None, log=lambda t: None, free=lambda p: 5)
+assert not full.start([("main", "")])["on"] and full.why == "disk full"
+try:                                       # the MP3 path, where ffmpeg is installed here
+    import imageio_ffmpeg
+    exe = imageio_ffmpeg.get_ffmpeg_exe()
+except Exception:  # noqa: BLE001
+    exe = None
+if exe:
+    mp = longrec_mod.LongRecording(folder / "rec3", 44_100, 2, lambda: exe, log=print, free=lambda p: 10**12)
+    mp.start([("main", "")])
+    tone = (np.sin(np.arange(44_100) * 2 * np.pi * 440 / 44_100) * 8000).astype(np.int16)
+    two = np.repeat(tone, 2).tobytes()
+    for k in range(0, len(two), 1764):
+        mp.feed("main", two[k:k + 1764])
+    out = mp.stop()
+    mp3 = folder / "rec3" / out["last"]["files"][0]
+    assert mp3.suffix == ".mp3" and mp3.stat().st_size > 4000, mp3.stat().st_size
+    print("long recording mp3 ok", mp3.stat().st_size)
+sentry.LONGREC = None
+print("long recording ok")
 sentry.RESTART = None
 sentry.Page.allowed = sentry.INGRESS_ONLY
 assert post("/api/label", {"id": "20260101-110000", "label": "bark"})[0] == 403     # not the gateway

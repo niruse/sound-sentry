@@ -114,6 +114,11 @@ ticked, every connected microphone is listened to.
   automations.
 - **Microphone** and **Self-test** (diagnostic): the device in use, and how the model
   did on the labelled sample recording at start.
+- **Long recording** (switch): records every microphone without a break until it is
+  switched off, as MP3 files in Media, `sound_sentry/recordings`. It stops by itself
+  after `long_record_max_minutes` or when less than 1 GB is free. **Long recording
+  minutes** (sensor) says for how long it has been recording. To record from a set time,
+  turn the switch on from an automation.
 
 ## Bark events: what was heard next to what was seen
 Every bark is one **event**, named by its time (`20260101-213005`). Everything that

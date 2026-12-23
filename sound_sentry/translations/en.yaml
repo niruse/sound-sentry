@@ -41,6 +41,17 @@ configuration:
       When you label a sound's event as something else, the App learns from it. Once
       enough events were labelled and its own check passes, an event that is surely
       not that sound is no longer announced; it is kept under "Bypassed".
+  long_record_max_minutes:
+    name: Long recording, longest time (minutes)
+    description: >-
+      The "Long recording" switch records every microphone without a break until it is
+      switched off. After this many minutes it stops by itself, so a forgotten switch
+      does not fill the disk (it also stops when less than 1 GB is free). Recordings
+      are MP3 files in Media, sound_sentry/recordings, about 22 MB an hour.
+  long_record_keep:
+    name: Long recordings to keep
+    description: >-
+      The newest this many long recordings are kept; older ones are deleted. 0 keeps all.
   unknown_noise_per_day:
     name: Clips of unrecognised loud sounds (per day)
     description: >-
