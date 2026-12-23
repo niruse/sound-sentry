@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.30.1
+- The end of a long recording no longer logs a false "closing failed" (the MP3 was fine).
+
 ## 0.30.0
 - **Long recording.** A new switch in Home Assistant, **Long recording**, records every
   microphone without a break from when it is switched on until it is switched off. Each

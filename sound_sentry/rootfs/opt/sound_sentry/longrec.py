@@ -71,7 +71,7 @@ class _Writer:
                 break
         try:
             if self.proc is not None:
-                self.proc.stdin.close()
+                # communicate() closes stdin itself; closing it first makes it fail
                 _, err = self.proc.communicate(timeout=60)
                 if self.proc.returncode:
                     self.log(f"ffmpeg ended with {self.proc.returncode}: {err.decode(errors='replace')[-300:]}")
