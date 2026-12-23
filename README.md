@@ -187,6 +187,26 @@ the one event entity (smoke alarm, glass, door bell), and a sound of your own on
 > the App's real page, with invented readings and drawn camera pictures — no real home, camera
 > or account data.
 
+## Long recording
+
+The **Long recording** switch (0.30) records every microphone without a break, from when it is
+switched on until it is switched off: one MP3 per microphone (about 22 MB an hour) in Media,
+`sound_sentry/recordings`. Detection goes on meanwhile. It stops by itself after
+`long_record_max_minutes` (240) or when less than 1 GB is free, and keeps the newest
+`long_record_keep` (20) recordings. **Long recording minutes** shows how long it has run.
+To start at a set time, turn the switch on from an automation, for example with a time
+helper and an "only once" toggle:
+
+```yaml
+triggers: [{trigger: time, at: input_datetime.long_record_start}]
+conditions: [{condition: state, entity_id: input_boolean.long_record_scheduled, state: "on"}]
+actions:
+  - action: switch.turn_on
+    target: {entity_id: switch.sound_sentry_long_recording}
+  - action: input_boolean.turn_off
+    target: {entity_id: input_boolean.long_record_scheduled}
+```
+
 ## How it decides, in short
 - **Bark**: sound is scored in 80 ms windows; a bark is confirmed when 3 of the last 5
   windows pass the threshold (0.88), then rate-limited to 4 events a minute.
