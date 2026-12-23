@@ -52,6 +52,12 @@ configuration:
     name: Long recordings to keep
     description: >-
       The newest this many long recordings are kept; older ones are deleted. 0 keeps all.
+  long_record_denoise:
+    name: Long recording, hiss removed (dB)
+    description: >-
+      How strongly the microphone's own steady hiss is taken out of long recordings
+      (rumble under 80 Hz goes too, and quiet voices are brought up). 0 keeps the sound
+      exactly as recorded; 20 is a good start, up to 40.
   unknown_noise_per_day:
     name: Clips of unrecognised loud sounds (per day)
     description: >-

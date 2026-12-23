@@ -27,10 +27,20 @@ MIN_FREE = 1_000_000_000          # stop below 1 GB free
 NAME_FMT = "%Y-%m-%d_%H-%M-%S"
 
 
+def clean_filter(strength: int) -> str | None:
+    """The ffmpeg filters for a cleaner recording: no rumble under 80 Hz, the steady hiss
+    of the microphone taken out (`strength` dB, 0 = keep the sound as it was), and quiet
+    voices brought up. Chosen by ear on the Andrea mic in a quiet room (12-23)."""
+    if strength <= 0:
+        return None
+    return f"highpass=f=80,afftdn=nr={min(int(strength), 40)}:nf=-40:tn=1,dynaudnorm=f=250:g=15"
+
+
 class _Writer:
     """One file, fed from a queue by its own thread."""
 
-    def __init__(self, path: Path, rate: int, channels: int, exe: str | None, log) -> None:
+    def __init__(self, path: Path, rate: int, channels: int, exe: str | None, log,
+                 clean: str | None = None) -> None:
         self.path, self.log = path, log
         self.q: queue.Queue = queue.Queue(maxsize=3000)      # 30 s of sound
         self.dropped = 0
@@ -40,6 +50,7 @@ class _Writer:
             self.proc = subprocess.Popen(
                 [exe, "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", str(rate),
                  "-ac", str(channels), "-i", "pipe:0", "-ac", "1", "-ar", "22050",
+                 *(["-af", clean] if clean else []),
                  "-c:a", "libmp3lame", "-b:a", "48k", "-y", str(path)],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         else:
@@ -88,11 +99,13 @@ class _Writer:
 class LongRecording:
     def __init__(self, folder: Path, rate: int, channels: int, ffmpeg: Callable[[], str | None],
                  max_minutes: int = 240, keep: int = 20, log: Callable[[str], None] = print,
+                 denoise: int = 20,
                  changed: Callable[[], None] | None = None, clock: Callable[[], float] = time.time,
                  free: Callable[[Path], int] | None = None) -> None:
         self.folder, self.rate, self.channels = folder, rate, channels
         self.ffmpeg, self.log, self.changed, self.clock = ffmpeg, log, changed, clock
         self.max_minutes, self.keep = max(1, int(max_minutes)), max(0, int(keep))
+        self.clean = clean_filter(int(denoise))
         self.free = free or (lambda p: shutil.disk_usage(p).free)
         self._lock = threading.Lock()
         self._writers: dict[str, _Writer] = {}
@@ -122,7 +135,7 @@ class LongRecording:
             for ident, short in mics:
                 file = self.folder / f"{self.name}{'_' + short if many and short else ''}.{ext}"
                 try:
-                    self._writers[ident] = _Writer(file, self.rate, self.channels, exe, self.log)
+                    self._writers[ident] = _Writer(file, self.rate, self.channels, exe, self.log, self.clean)
                 except OSError as err:
                     self.log(f"could not start {file.name}: {err}")
             if not self._writers:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.0
+- **Long recordings are cleaner.** The microphone's steady hiss (white noise) is taken out,
+  rumble under 80 Hz is cut and quiet voices are brought up. `long_record_denoise` sets
+  how strongly (20 dB by default, 0 = as recorded). Event clips are not changed.
+
 ## 0.30.1
 - The end of a long recording no longer logs a false "closing failed" (the MP3 was fine).
 

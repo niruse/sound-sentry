@@ -959,6 +959,7 @@ try:                                       # the MP3 path, where ffmpeg is insta
 except Exception:  # noqa: BLE001
     exe = None
 if exe:
+    assert longrec_mod.clean_filter(0) is None and "afftdn=nr=40" in longrec_mod.clean_filter(99)
     mp = longrec_mod.LongRecording(folder / "rec3", 44_100, 2, lambda: exe, log=print, free=lambda p: 10**12)
     mp.start([("main", "")])
     tone = (np.sin(np.arange(44_100) * 2 * np.pi * 440 / 44_100) * 8000).astype(np.int16)

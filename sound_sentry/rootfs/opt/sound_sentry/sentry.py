@@ -2066,6 +2066,7 @@ def main() -> None:
     LONGREC = LongRecording(EVENTS / "recordings", FS, CHANNELS, ffmpeg_exe,
                             max_minutes=int(opts.get("long_record_max_minutes", 240) or 240),
                             keep=int(opts.get("long_record_keep", 20) or 0),
+                            denoise=int(opts.get("long_record_denoise", 20) if opts.get("long_record_denoise") is not None else 20),
                             log=lambda text: LOG.info("Long recording: %s", text),
                             changed=lambda: holder["mqtt"].long_state() if "mqtt" in holder else None)
     mqtt = Mqtt()
