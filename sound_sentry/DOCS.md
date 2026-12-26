@@ -116,7 +116,8 @@ ticked, every connected microphone is listened to.
   did on the labelled sample recording at start.
 - **Long recording** (switch): records every microphone without a break until it is
   switched off, as MP3 files in Media, `sound_sentry/recordings`. It stops by itself
-  after `long_record_max_minutes` or when less than 1 GB is free. **Long recording
+  after `long_record_max_minutes`, when less than 1 GB is free or when its files can
+  no longer be written. **Long recording
   minutes** (sensor) says for how long it has been recording. To record from a set time,
   turn the switch on from an automation.
 

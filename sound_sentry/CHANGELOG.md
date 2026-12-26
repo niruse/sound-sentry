@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.1
+- A long recording whose file could no longer be written (the converter stopped, or the
+  disk gave an error) now ends by itself within half a minute, and the switch goes off
+  with the reason "stopped: writing failed". Before, the switch stayed on while nothing
+  was recorded, and switching it off never finished. With several microphones, the
+  others go on recording when one file fails.
+
 ## 0.31.0
 - **Long recordings are cleaner.** The microphone's steady hiss (white noise) is taken out,
   rumble under 80 Hz is cut and quiet voices are brought up. `long_record_denoise` sets

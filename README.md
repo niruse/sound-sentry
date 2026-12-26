@@ -192,7 +192,8 @@ the one event entity (smoke alarm, glass, door bell), and a sound of your own on
 The **Long recording** switch (0.30) records every microphone without a break, from when it is
 switched on until it is switched off: one MP3 per microphone (about 22 MB an hour) in Media,
 `sound_sentry/recordings`. Detection goes on meanwhile. It stops by itself after
-`long_record_max_minutes` (240) or when less than 1 GB is free, and keeps the newest
+`long_record_max_minutes` (240), when less than 1 GB is free or when its files can no
+longer be written, and keeps the newest
 `long_record_keep` (20) recordings. **Long recording minutes** shows how long it has run.
 To start at a set time, turn the switch on from an automation, for example with a time
 helper and an "only once" toggle:
