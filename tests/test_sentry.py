@@ -953,6 +953,55 @@ assert len(names) == 4 and all(n.endswith(("_Yard.wav", "_Salon.wav")) for n in 
 # a full disk: not started
 full = longrec_mod.LongRecording(folder / "rec2", 44_100, 2, lambda: None, log=lambda t: None, free=lambda p: 5)
 assert not full.start([("main", "")])["on"] and full.why == "disk full"
+# a file that can no longer be written: Stop still answers, and it stops by itself
+class _Broken:
+    def writeframes(self, data):
+        raise OSError("Broken pipe")
+
+    def close(self):
+        pass
+
+
+def _break(rec, ident):
+    w = rec._writers[ident]
+    w.wav.close()
+    w.wav = _Broken()
+    rec.feed(ident, b"\x00\x00" * 882)
+    w.thread.join(timeout=5)
+    assert w.failed and not w.thread.is_alive()
+    return w
+
+
+told.clear()
+lr._checked = clock[0]                      # no 30-second check while it is fed
+lr.start([("main", "")])
+_break(lr, "main")
+for _ in range(3100):                       # more than the queue holds
+    lr.feed("main", b"\x00\x00" * 882)
+ended = []
+stopper = threading.Thread(target=lambda: ended.append(lr.stop()), daemon=True)
+stopper.start(); stopper.join(timeout=10)
+assert ended and not stopper.is_alive(), "stop() hangs after a failed write"
+assert not lr.status()["on"] and lr.last["why"] == "stopped" and told, lr.last
+assert len(lr.last["failed_files"]) == 1 and lr.last["dropped_chunks"] >= 3100, lr.last
+clock[0] += 5
+lr.start([("main", "")])
+_break(lr, "main")
+clock[0] += 31; lr.feed("main", b"\x00\x00" * 882)
+for _ in range(50):
+    if not lr.on and lr.last["why"] == "stopped: writing failed":
+        break
+    time.sleep(0.1)
+assert not lr.on and lr.why == "stopped: writing failed", lr.why
+# one of two files fails: the other goes on
+clock[0] += 5
+lr.start([("a", "Yard"), ("b", "Salon")])
+_break(lr, "a")
+clock[0] += 31; lr.feed("b", b"\x01\x00" * 882)
+time.sleep(0.3)
+assert lr.on and lr._writers["a"].told and not lr._writers["b"].failed
+out = lr.stop()
+assert len(out["last"]["failed_files"]) == 1 and "_Yard" in out["last"]["failed_files"][0], out
 try:                                       # the MP3 path, where ffmpeg is installed here
     import imageio_ffmpeg
     exe = imageio_ffmpeg.get_ffmpeg_exe()

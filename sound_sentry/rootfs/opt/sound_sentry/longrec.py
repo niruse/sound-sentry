@@ -44,6 +44,8 @@ class _Writer:
         self.path, self.log = path, log
         self.q: queue.Queue = queue.Queue(maxsize=3000)      # 30 s of sound
         self.dropped = 0
+        self.failed = False           # writing broke (ffmpeg died, the disk gave an error)
+        self.told = False             # the failure was logged by the recording
         self.proc = None
         self.wav = None
         if exe:
@@ -62,6 +64,9 @@ class _Writer:
         self.thread.start()
 
     def put(self, data: bytes) -> None:
+        if self.failed:               # nobody reads the queue any more
+            self.dropped += 1
+            return
         try:
             self.q.put_nowait(data)
         except queue.Full:
@@ -78,6 +83,7 @@ class _Writer:
                 else:
                     self.wav.writeframes(data)
             except (OSError, ValueError) as err:
+                self.failed = True
                 self.log(f"writing {self.path.name} failed: {err}")
                 break
         try:
@@ -92,7 +98,16 @@ class _Writer:
             self.log(f"closing {self.path.name} failed: {err}")
 
     def close(self) -> None:
-        self.q.put(None)          # waits for room: everything before it is written
+        # Waits for room, so everything before it is written - but only while the thread
+        # still reads the queue: after a failed write it has ended and a full queue would
+        # hold the caller for ever.
+        until = time.monotonic() + 90
+        while self.thread.is_alive() and not self.failed and time.monotonic() < until:
+            try:
+                self.q.put(None, timeout=0.2)
+                break
+            except queue.Full:
+                continue
         self.thread.join(timeout=90)
 
 
@@ -158,7 +173,8 @@ class LongRecording:
         files = [w.path.name for w in writers.values() if w.path.exists()]
         dropped = sum(w.dropped for w in writers.values())
         self.last = {"name": self.name, "files": files, "minutes": minutes, "why": why,
-                     "dropped_chunks": dropped}
+                     "dropped_chunks": dropped,
+                     "failed_files": [w.path.name for w in writers.values() if w.failed]}
         self.why = why
         self.log(f"{why} after {minutes} min: {files}" + (f", {dropped} chunks lost" if dropped else ""))
         self.prune()
@@ -178,6 +194,8 @@ class LongRecording:
             reason = None
             if self.started_at is not None and now - self.started_at >= self.max_minutes * 60:
                 reason = f"stopped after the longest time ({self.max_minutes} min)"
+            elif self._all_failed():
+                reason = "stopped: writing failed"
             else:
                 try:
                     if self.free(self.folder) < MIN_FREE:
@@ -188,6 +206,16 @@ class LongRecording:
                 threading.Thread(target=self.stop, args=(reason,), daemon=True).start()
             else:
                 self._tell()
+
+    def _all_failed(self) -> bool:
+        """True when no file is being written any more. A file that failed while another
+        goes on is logged once and the recording carries on."""
+        writers = list(self._writers.values())
+        for w in writers:
+            if w.failed and not w.told:
+                w.told = True
+                self.log(f"{w.path.name} is no longer written; the rest of it is lost")
+        return bool(writers) and all(w.failed for w in writers)
 
     # -- what is shown ----------------------------------------------------------------
     def minutes(self) -> float:
